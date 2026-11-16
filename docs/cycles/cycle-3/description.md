@@ -1,95 +1,95 @@
+
 # Cycle 3 — Messaging and Blockchain Payment
 
 ## Objective
 
-Implement asynchronous communication and distributed transaction coordination between the platform's microservices using RabbitMQ and choreography-based Sagas, while integrating blockchain-based cryptocurrency escrow and multi-party settlement through the Payment Service.
+Implement asynchronous communication and distributed transaction coordination using RabbitMQ and choreography-based Sagas, alongside blockchain-based EURC escrow payments, refunds, and multi-party settlement.
 
-This cycle extends the existing Restaurant and Order workflow with payment processing, failure handling, and test-network smart-contract execution.
+This cycle extends the existing Restaurant and Order workflow with customer-authorized payments, blockchain confirmation monitoring, and failure recovery on Base Sepolia.
 
 ## Scope
 
 ### In Scope
 
-- RabbitMQ exchanges, queues, routing, and reliable message-consumption mechanisms.
-- Versioned domain-event contracts for order and payment workflows.
-- Choreography-based Saga coordination across participating services.
-- Payment Service persistence using its independently owned PostgreSQL database.
-- Payment lifecycle management, including successful, failed, and pending operations.
-- Solidity smart-contract development using Foundry.
-- Cryptocurrency escrow, multi-party settlement, and refund functionality.
-- Deployment and interaction with the smart contract on Base Sepolia.
-- Integration between the Go Payment Service and the blockchain through Ethereum JSON-RPC.
-- Automated testing of event processing, Saga failure paths, payment operations, and smart-contract behaviour.
-- Documentation and implementation evidence.
+- RabbitMQ messaging infrastructure, versioned JSON event contracts, and choreography-based Saga coordination.
+- Reliable event processing, including idempotency, acknowledgements, retries, and dead-letter handling.
+- Go Payment Service persistence using its independently owned PostgreSQL schema.
+- Payment lifecycle management, financial holds, and recovery from failed or uncertain operations.
+- One custom Solidity escrow contract developed and tested using Foundry.
+- Integration with Circle's existing EURC token on Base Sepolia, subject to verification of ERC-3009 support.
+- Customer-authorized, operator-sponsored funding using ERC-3009 signatures through Flutter Web and MetaMask.
+- Escrow refunds and multi-party settlement with fixed restaurant, courier, and platform allocations.
+- Separate operator, gas reserve, and treasury wallets, including automated test-ETH replenishment.
+- Blockchain monitoring and recovery using Go-Ethereum, Alchemy RPC/WebSockets, and River.
+- Risk-based blockchain confirmation using `L2_INCLUDED`, `L2_SAFE`, and `L1_FINALIZED`.
+- Automated testing, simulated delivery-completion events, and implementation documentation.
 
 ### Out of Scope
 
-- Full courier assignment and delivery-management workflows.
-- Native gRPC courier location streaming and Redis-based tracking.
-- Customer real-time tracking through WebSockets.
+- Real courier delivery workflows, dynamic assignment, and payout-recipient binding.
+- Native gRPC location streaming, Redis tracking, and customer WebSocket tracking.
+- Delivery-commencement enforcement and real delivery-completion verification (Cycle 4).
 - GKE deployment and production infrastructure evaluation.
-- Production cryptocurrency transactions or real-fund custody.
-- Cross-chain bridging and Layer-1 withdrawals.
-- Firebase Cloud Messaging, iOS courier support, and the Transactional Outbox pattern.
+- Production cryptocurrency transactions, real-fund custody, and cross-chain operations.
+- Automated EURC-to-ETH conversion, Firebase Cloud Messaging, iOS support, and Transactional Outbox.
 
-Delivery-completion events may be simulated where necessary to validate settlement behaviour without implementing the Delivery and Tracking workflow scheduled for Cycle 4.
+Cycle 3 uses one predefined courier payout wallet and a trusted delivery-completion simulator to validate settlement. Cycle 4 will implement real delivery and tracking using the same predefined courier, without dynamic dispatch.
+
+Detailed Saga workflows, event contracts, blockchain confirmation
+policies, wallet responsibilities, and recovery mechanisms are
+documented in `saga-workflows.md`. Architectural decisions are
+recorded in ADR-001 through ADR-009.
 
 ## Acceptance Criteria
 
 ### Messaging and Saga Coordination
 
-- [ ] RabbitMQ is configured with the required exchanges, queues, bindings, and routing keys.
-- [ ] Domain-event contracts are defined and versioned for the relevant order and payment operations.
-- [ ] Participating services publish and consume events through RabbitMQ.
-- [ ] Choreography-based Saga workflows handle successful and failed business operations.
-- [ ] Consumers support idempotent processing, acknowledgements, retries, and dead-letter handling.
-- [ ] Integration tests verify event routing, state transitions, and representative failure scenarios.
+- [ ] RabbitMQ exchanges, queues, bindings, and routing keys are configured.
+- [ ] Versioned JSON domain-event contracts are defined for the required workflows.
+- [ ] Services publish and consume events through choreography-based Sagas.
+- [ ] Consumers implement idempotency, acknowledgements, retries, and dead-letter handling.
+- [ ] Funding-related events use `paymentRevision` to prevent stale state updates.
+- [ ] Integration tests validate routing, state transitions, and failure scenarios.
 
 ### Payment Service
 
-- [ ] The Payment Service manages payment records and state transitions in its own PostgreSQL database.
-- [ ] Payment operations integrate with the Order Service through the defined Saga events.
-- [ ] Payment failures and pending settlement states are handled without corrupting order or payment records.
-- [ ] Blockchain RPC failures and ambiguous transaction outcomes are handled with appropriate safeguards against duplicate effects.
+- [ ] Payment records and state transitions are persisted in the Payment Service's PostgreSQL schema.
+- [ ] Payment operations integrate with the Order Service through Saga events.
+- [ ] Restaurant actions require verified escrow funding and no active financial hold.
+- [ ] Payment states support funding, refund, and settlement lifecycles.
+- [ ] Failed or uncertain operations are reconciled before potentially duplicating blockchain transactions.
+- [ ] Financial holds and blockchain reorganizations are handled without corrupting business states.
 
 ### Blockchain Integration
 
-- [ ] A Solidity smart contract implements the required escrow and multi-party settlement rules.
-- [ ] The contract supports the applicable refund and failure-handling paths.
+- [ ] The deployed EURC token's required ERC-3009 capabilities are verified.
+- [ ] One custom Solidity contract manages independent escrows with immutable payout terms.
+- [ ] Customers authorize funding through wallet signatures without paying transaction gas.
+- [ ] The contract implements refunds and multi-party settlement with duplicate-operation protection.
 - [ ] Foundry unit, fuzz, and invariant tests validate critical contract behaviour.
-- [ ] The contract is deployed and exercised on Base Sepolia using test funds.
-- [ ] The Payment Service interacts with the deployed contract through Ethereum JSON-RPC.
-- [ ] Representative funding, settlement, and refund scenarios are successfully demonstrated.
+- [ ] The contract is deployed and exercised on Base Sepolia.
+- [ ] Operator gas funding and separate wallet responsibilities are validated.
+- [ ] Representative funding, refund, and settlement workflows are demonstrated.
+
+### Blockchain Monitoring and Recovery
+
+- [ ] Go-Ethereum and Alchemy RPC/WebSockets provide blockchain monitoring and verification.
+- [ ] `L2_INCLUDED` funding enables restaurant actions.
+- [ ] `L2_SAFE` funding produces `payment.escrow-safe` for Cycle 4 integration.
+- [ ] Refunds and settlements are reported as completed only after `L1_FINALIZED`.
+- [ ] Blockchain reorganizations and uncertain transaction outcomes are detected and reconciled.
+- [ ] River supports durable verification, recovery, and retry operations.
 
 ### Validation and Documentation
 
-- [ ] Existing Restaurant, Order, authentication, and client workflows remain functional.
-- [ ] Automated tests and CI checks pass.
-- [ ] Local Docker Compose integration is validated.
-- [ ] Relevant implementation evidence is captured under `docs/cycles/cycle-3/evidence/`.
-- [ ] Cycle 3 documentation and the README are updated to reflect implemented functionality and remaining limitations.
-
-## Architectural Considerations
-
-The implementation follows the established architectural decisions:
-
-- **ADR-001:** Microservices Architecture and Service Decomposition.
-- **ADR-002:** Java and Go for Backend Microservices.
-- **ADR-003:** Containerisation, Orchestration and Cloud Platform.
-- **ADR-004:** Envoy Edge API Gateway and gRPC Service Communication.
-- **ADR-005:** Database-per-Service and Polyglot Persistence.
-- **ADR-006:** RabbitMQ and Choreography-Based Saga.
-- **ADR-007:** Google Cloud Identity Platform for Authentication.
-- **ADR-008:** Foundry and Base Sepolia for Blockchain Development.
-
-Each service retains exclusive ownership of its persistent data. Distributed workflows rely on local transactions, domain events, and compensating operations where applicable.
-
-The Transactional Outbox remains outside the prototype scope. The dual-write failure window between database commits and event publication is an accepted limitation.
-
-Blockchain operations must distinguish transaction submission, confirmation, and settlement state. Confirmed on-chain settlements cannot be reversed through ordinary database rollback.
+- [ ] Existing Restaurant, Order, authentication, and client functionality remains operational.
+- [ ] End-to-end tests validate successful payment, rejection/refund, and simulated delivery settlement.
+- [ ] Automated tests, CI checks, and local Docker Compose integration pass.
+- [ ] Implementation evidence is saved under `docs/cycles/cycle-3/evidence/`.
+- [ ] Documentation and README reflect implemented functionality and known limitations.
 
 ## Completion Criteria
 
-Cycle 3 is complete when the defined messaging, Saga, payment, and blockchain workflows have been implemented and validated, the acceptance criteria have been satisfied, and the supporting documentation and evidence are complete.
+Cycle 3 is complete when the messaging, Saga, payment, and blockchain workflows are implemented and validated, all acceptance criteria are satisfied, and supporting documentation and evidence are complete.
 
-Following successful CI validation and merge into `main`, the milestone will be formally released as **v0.3.0 — Messaging and Blockchain Payment**.
+Following successful CI validation and merge into `main`, the milestone will be released as **v0.3.0 — Messaging and Blockchain Payment**.
