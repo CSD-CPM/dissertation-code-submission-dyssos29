@@ -12,7 +12,8 @@ This cycle extends the existing Restaurant and Order workflow with customer-auth
 ### In Scope
 
 - RabbitMQ messaging infrastructure, versioned JSON event contracts, and choreography-based Saga coordination.
-- Reliable event processing, including idempotency, acknowledgements, retries, and dead-letter handling.
+- Reliable event processing, including transactional consumer idempotency, acknowledgements, retries, and dead-letter handling.
+- Transactional Outbox for PostgreSQL-backed Order and Payment events: Namastack Outbox in Java and River transactional publication jobs in Go.
 - Go Payment Service persistence using its independently owned PostgreSQL schema.
 - Payment lifecycle management, financial holds, and recovery from failed or uncertain operations.
 - One custom Solidity escrow contract developed and tested using Foundry.
@@ -31,7 +32,7 @@ This cycle extends the existing Restaurant and Order workflow with customer-auth
 - Delivery-commencement enforcement and real delivery-completion verification (Cycle 4).
 - GKE deployment and production infrastructure evaluation.
 - Production cryptocurrency transactions, real-fund custody, and cross-chain operations.
-- Automated EURC-to-ETH conversion, Firebase Cloud Messaging, iOS support, and Transactional Outbox.
+- Automated EURC-to-ETH conversion, Firebase Cloud Messaging, iOS support, and CDC-based outbox relaying.
 
 Cycle 3 uses one predefined courier payout wallet and a trusted delivery-completion simulator to validate settlement. Cycle 4 will implement real delivery and tracking using the same predefined courier, without dynamic dispatch.
 
@@ -47,9 +48,12 @@ recorded in ADR-001 through ADR-009.
 - [ ] RabbitMQ exchanges, queues, bindings, and routing keys are configured.
 - [ ] Versioned JSON domain-event contracts are defined for the required workflows.
 - [ ] Services publish and consume events through choreography-based Sagas.
-- [ ] Consumers implement idempotency, acknowledgements, retries, and dead-letter handling.
+- [ ] Consumers atomically persist processed-event identifiers and business changes, and implement acknowledgements, retries, and dead-letter handling.
+- [ ] The Order Service records business updates and outgoing events atomically using Spring transactions and Namastack Outbox.
+- [ ] The Payment Service atomically records payment updates and River event-publication jobs using `InsertTx`.
+- [ ] Asynchronous publishers retry pending events and verify RabbitMQ publisher confirms and routing before recording success.
 - [ ] Funding-related events use `paymentRevision` to prevent stale state updates.
-- [ ] Integration tests validate routing, state transitions, and failure scenarios.
+- [ ] Integration tests validate routing, state transitions, duplicate redelivery, broker outages, relay restarts, and transactional rollback.
 
 ### Payment Service
 
@@ -78,12 +82,13 @@ recorded in ADR-001 through ADR-009.
 - [ ] `L2_SAFE` funding produces `payment.escrow-safe` for Cycle 4 integration.
 - [ ] Refunds and settlements are reported as completed only after `L1_FINALIZED`.
 - [ ] Blockchain reorganizations and uncertain transaction outcomes are detected and reconciled.
-- [ ] River supports durable verification, recovery, and retry operations.
+- [ ] River supports durable blockchain verification/recovery jobs and separately defined RabbitMQ publication jobs.
 
 ### Validation and Documentation
 
 - [ ] Existing Restaurant, Order, authentication, and client functionality remains operational.
 - [ ] End-to-end tests validate successful payment, rejection/refund, and simulated delivery settlement.
+- [ ] Outbox and consumer-recovery tests show that committed events survive publisher failures and duplicate deliveries do not repeat business effects.
 - [ ] Automated tests, CI checks, and local Docker Compose integration pass.
 - [ ] Implementation evidence is saved under `docs/cycles/cycle-3/evidence/`.
 - [ ] Documentation and README reflect implemented functionality and known limitations.
