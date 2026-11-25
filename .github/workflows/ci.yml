@@ -65,6 +65,49 @@ jobs:
               gateway/envoy/foundation-descriptor.pb
             exit 1
           fi
+      - name: Validate Saga Event Contracts
+        uses: GrantBirki/json-yaml-validate@v5
+        with:
+          mode: "fail"
+          json_schema_version: "draft-2020-12"
+          use_ajv_formats: "true"
+          schema_mappings: |
+            - type: json
+              schema: contracts/events/v1/order.placed.schema.json
+              files:
+                - contracts/events/v1/examples/order.placed.json
+            - type: json
+              schema: contracts/events/v1/order.accepted.schema.json
+              files:
+                - contracts/events/v1/examples/order.accepted.json
+            - type: json
+              schema: contracts/events/v1/order.rejected.schema.json
+              files:
+                - contracts/events/v1/examples/order.rejected.json
+            - type: json
+              schema: contracts/events/v1/payment.escrow-funded.schema.json
+              files:
+                - contracts/events/v1/examples/payment.escrow-funded.json
+            - type: json
+              schema: contracts/events/v1/payment.escrow-safe.schema.json
+              files:
+                - contracts/events/v1/examples/payment.escrow-safe.json
+            - type: json
+              schema: contracts/events/v1/payment.funding-suspended.schema.json
+              files:
+                - contracts/events/v1/examples/payment.funding-suspended.json
+            - type: json
+              schema: contracts/events/v1/payment.refunded.schema.json
+              files:
+                - contracts/events/v1/examples/payment.refunded.json
+            - type: json
+              schema: contracts/events/v1/payment.settled.schema.json
+              files:
+                - contracts/events/v1/examples/payment.settled.json
+            - type: json
+              schema: contracts/events/v1/delivery.completed.schema.json
+              files:
+                - contracts/events/v1/examples/delivery.completed.json
   # ==========================================================
   # Spring Boot services
   # ==========================================================
