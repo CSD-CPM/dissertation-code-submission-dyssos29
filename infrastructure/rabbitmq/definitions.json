@@ -1,0 +1,185 @@
+{
+  "exchanges": [
+    {
+      "name": "fd.events.v1",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "fd.events.dlx.v1",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "fd.payment.events.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fd.events.dlx.v1",
+        "x-dead-letter-routing-key": "payment.failed"
+      }
+    },
+    {
+      "name": "fd.payment.events.dlq.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "fd.order.events.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fd.events.dlx.v1",
+        "x-dead-letter-routing-key": "order.failed"
+      }
+    },
+    {
+      "name": "fd.order.events.dlq.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "fd.safe.validation.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fd.events.dlx.v1",
+        "x-dead-letter-routing-key": "safe.failed"
+      }
+    },
+    {
+      "name": "fd.safe.validation.dlq.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.payment.events.v1",
+      "destination_type": "queue",
+      "routing_key": "order.placed",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.payment.events.v1",
+      "destination_type": "queue",
+      "routing_key": "order.accepted",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.payment.events.v1",
+      "destination_type": "queue",
+      "routing_key": "order.rejected",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.payment.events.v1",
+      "destination_type": "queue",
+      "routing_key": "delivery.completed",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.dlx.v1",
+      "vhost": "/",
+      "destination": "fd.payment.events.dlq.v1",
+      "destination_type": "queue",
+      "routing_key": "payment.failed",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.order.events.v1",
+      "destination_type": "queue",
+      "routing_key": "payment.escrow-funded",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.order.events.v1",
+      "destination_type": "queue",
+      "routing_key": "payment.funding-suspended",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.order.events.v1",
+      "destination_type": "queue",
+      "routing_key": "payment.refunded",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.order.events.v1",
+      "destination_type": "queue",
+      "routing_key": "payment.settled",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.dlx.v1",
+      "vhost": "/",
+      "destination": "fd.order.events.dlq.v1",
+      "destination_type": "queue",
+      "routing_key": "order.failed",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.v1",
+      "vhost": "/",
+      "destination": "fd.safe.validation.v1",
+      "destination_type": "queue",
+      "routing_key": "payment.escrow-safe",
+      "arguments": {}
+    },
+    {
+      "source": "fd.events.dlx.v1",
+      "vhost": "/",
+      "destination": "fd.safe.validation.dlq.v1",
+      "destination_type": "queue",
+      "routing_key": "safe.failed",
+      "arguments": {}
+    }
+  ]
+}
