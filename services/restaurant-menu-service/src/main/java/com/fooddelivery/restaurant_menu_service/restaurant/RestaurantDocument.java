@@ -3,6 +3,7 @@ package com.fooddelivery.restaurant_menu_service.restaurant;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
+import java.util.UUID;
 
 @Document(collection = "restaurants")
 public class RestaurantDocument {
@@ -17,6 +18,7 @@ public class RestaurantDocument {
     }
 
     public RestaurantDocument(String ownerSub, String name) {
+        this.id = UUID.randomUUID().toString();
         this.ownerSub = ownerSub;
         this.name = name;
         this.active = true;
