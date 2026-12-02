@@ -21,6 +21,7 @@ import com.fooddelivery.order_service.grpc.client.RestaurantQuotationGrpcClient.
 import com.fooddelivery.order_service.grpc.client.RestaurantQuotationGrpcClient.RequestedLine;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import com.fooddelivery.order_service.messaging.OrderSagaEventScheduler;
 
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
@@ -30,8 +31,15 @@ class OrderServiceTest {
     @Mock
     private RestaurantQuotationGrpcClient quotationClient;
 
+    @Mock
+    private OrderSagaEventScheduler sagaEventScheduler;
+
     private OrderService service() {
-        return new OrderService(repository, quotationClient);
+        return new OrderService(
+            repository,
+            quotationClient,
+            sagaEventScheduler
+        );
     }
 
     // ==========================================================
@@ -142,6 +150,13 @@ class OrderServiceTest {
 
         verify(repository)
                 .save(any(OrderEntity.class));
+
+        verify(sagaEventScheduler).schedulePlaced(
+                result.getId(),
+                result.getCustomerSub(),
+                result.getRestaurantId(),
+                result.getTotalMinorUnits()
+        );
     }
 
     @Test
@@ -417,5 +432,7 @@ class OrderServiceTest {
 
         verify(repository, never())
                 .save(any(OrderEntity.class));
+
+        verifyNoInteractions(sagaEventScheduler);
     }
 }
