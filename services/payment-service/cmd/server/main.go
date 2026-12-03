@@ -11,6 +11,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/dyssos29/food-delivery-platform/services/payment-service/internal/messaging"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const serviceName = "payment-service"
@@ -22,26 +25,55 @@ type healthResponse struct {
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error(
-			"service stopped with an error",
-			"service", serviceName,
-			"error", err,
-		)
-
+		slog.Error("service stopped with an error", "service", serviceName, "error", err)
 		os.Exit(1)
 	}
 }
 
 func run() error {
-	port := os.Getenv("SERVER_PORT")
+	databaseURL := os.Getenv("PAYMENT_DATABASE_URL")
+	if databaseURL == "" {
+		return errors.New("PAYMENT_DATABASE_URL must be configured")
+	}
+	rabbitURL := os.Getenv("PAYMENT_RABBITMQ_URL")
+	if rabbitURL == "" {
+		return errors.New("PAYMENT_RABBITMQ_URL must be configured")
+	}
 
+	// The Payment database was provisioned during Cycle 1. River migrations
+	// are run separately before service startup, never automatically here.
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	dbPool, err := pgxpool.New(startupCtx, databaseURL)
+	if err != nil {
+		cancelStartup()
+		return fmt.Errorf("configure Payment database: %w", err)
+	}
+	defer dbPool.Close()
+	if err := dbPool.Ping(startupCtx); err != nil {
+		cancelStartup()
+		return fmt.Errorf("connect to Payment database: %w", err)
+	}
+	cancelStartup()
+
+	riverClient, err := messaging.NewRiverClient(dbPool, rabbitURL)
+	if err != nil {
+		return fmt.Errorf("initialize River: %w", err)
+	}
+	// Use a non-signal context here: shutdown below stops River explicitly
+	// after the HTTP server has stopped accepting new requests.
+	if err := riverClient.Start(context.Background()); err != nil {
+		return fmt.Errorf("start River (check schema migrations): %w", err)
+	}
+
+	port := os.Getenv("SERVER_PORT")
 	if port == "" {
 		port = "8080"
 	}
-
 	server := &http.Server{
-		Addr:              ":" + port,
-		Handler:           newHandler(),
+		Addr: ":" + port,
+		Handler: newHandlerWithReadiness(func(ctx context.Context) error {
+			return dbPool.Ping(ctx)
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -49,86 +81,73 @@ func run() error {
 	}
 
 	serverError := make(chan error, 1)
-
 	go func() {
-		slog.Info(
-			"service started",
-			"service", serviceName,
-			"port", port,
-		)
-
+		slog.Info("service started", "service", serviceName, "port", port)
 		serverError <- server.ListenAndServe()
 	}()
 
-	shutdownContext, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
-	)
-
+	shutdownSignal, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var serveErr error
 	select {
 	case err := <-serverError:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		if !errors.Is(err, http.ErrServerClosed) {
+			serveErr = fmt.Errorf("HTTP server failed: %w", err)
 		}
-
-		return fmt.Errorf("HTTP server failed: %w", err)
-
-	case <-shutdownContext.Done():
-		slog.Info(
-			"shutdown requested",
-			"service", serviceName,
-		)
+	case <-shutdownSignal.Done():
+		slog.Info("shutdown requested", "service", serviceName)
 	}
 
-	timeoutContext, cancel := context.WithTimeout(
-		context.Background(),
-		10*time.Second,
-	)
-
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	if err := server.Shutdown(timeoutContext); err != nil {
-		return fmt.Errorf(
-			"graceful shutdown failed: %w",
-			err,
-		)
+	// HTTP stops first; worker jobs may finish before the database pool closes.
+	httpErr := server.Shutdown(shutdownCtx)
+	riverErr := riverClient.Stop(shutdownCtx)
+	if httpErr != nil {
+		httpErr = fmt.Errorf("HTTP shutdown: %w", httpErr)
 	}
-
-	return nil
+	if riverErr != nil {
+		riverErr = fmt.Errorf("River shutdown: %w", riverErr)
+	}
+	return errors.Join(serveErr, httpErr, riverErr)
 }
 
+// Keep the original constructor for existing foundation unit tests.
 func newHandler() http.Handler {
+	return newHandlerWithReadiness(nil)
+}
+
+// Liveness is process-local; readiness checks the Payment PostgreSQL dependency.
+// Broker outages do not fail readiness because River stores pending jobs durably.
+func newHandlerWithReadiness(checkDB func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
-
 	mux.HandleFunc("/health/live", writeHealth)
-	mux.HandleFunc("/health/ready", writeHealth)
-
+	mux.HandleFunc("/health/ready", func(w http.ResponseWriter, r *http.Request) {
+		if checkDB == nil {
+			writeHealth(w, r)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := checkDB(ctx); err != nil {
+			writeHealthStatus(w, http.StatusServiceUnavailable, "DOWN")
+			return
+		}
+		writeHealth(w, r)
+	})
 	return mux
 }
 
-func writeHealth(
-	responseWriter http.ResponseWriter,
-	_ *http.Request,
-) {
-	responseWriter.Header().
-		Set("Content-Type", "application/json")
+func writeHealth(w http.ResponseWriter, _ *http.Request) {
+	writeHealthStatus(w, http.StatusOK, "UP")
+}
 
-	responseWriter.WriteHeader(http.StatusOK)
-
-	response := healthResponse{
-		Service: serviceName,
-		Status:  "UP",
-	}
-
-	if err := json.NewEncoder(responseWriter).
-		Encode(response); err != nil {
-
-		slog.Error(
-			"failed to encode health response",
-			"error", err,
-		)
+func writeHealthStatus(w http.ResponseWriter, httpStatus int, status string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(httpStatus)
+	if err := json.NewEncoder(w).Encode(healthResponse{Service: serviceName, Status: status}); err != nil {
+		slog.Error("failed to encode health response", "error", err)
 	}
 }
