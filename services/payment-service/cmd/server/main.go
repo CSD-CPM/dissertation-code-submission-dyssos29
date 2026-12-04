@@ -65,6 +65,20 @@ func run() error {
 		return fmt.Errorf("start River (check schema migrations): %w", err)
 	}
 
+	// Initially disabled: the shared queue also contains order.accepted,
+	// order.rejected and delivery.completed, which still need business handlers.
+	consumerEnabled := os.Getenv("PAYMENT_ORDER_PLACED_CONSUMER_ENABLED") == "true"
+	consumerCtx, consumerCancel := context.WithCancel(context.Background())
+	consumerDone := make(chan struct{})
+	consumerErrors := make(chan error, 1)
+	if consumerEnabled {
+		go func() {
+			defer close(consumerDone)
+			consumerErrors <- messaging.RunOrderPlacedConsumer(
+				consumerCtx, dbPool, rabbitURL, messaging.PaymentEventsQueue)
+		}()
+	}
+
 	port := os.Getenv("SERVER_PORT")
 	if port == "" {
 		port = "8080"
@@ -97,6 +111,19 @@ func run() error {
 		}
 	case <-shutdownSignal.Done():
 		slog.Info("shutdown requested", "service", serviceName)
+	case err := <-consumerErrors:
+		if err != nil {
+			serveErr = fmt.Errorf("Payment event consumer stopped: %w", err)
+		}
+	}
+
+	consumerCancel()
+	if consumerEnabled {
+		select {
+		case <-consumerDone:
+		case <-time.After(5 * time.Second):
+			slog.Warn("Payment event consumer did not stop within 5 seconds")
+		}
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
