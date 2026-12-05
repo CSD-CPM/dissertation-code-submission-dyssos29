@@ -11,7 +11,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-const PaymentEventsQueue = "fd.payment.events.v1"
+const PaymentOrderPlacedQueue = "fd.payment.order-placed.v1"
 
 // RunOrderPlacedConsumer intentionally handles ONE event type. Do not enable
 // it on the shared fd.payment.events.v1 queue until the remaining event types

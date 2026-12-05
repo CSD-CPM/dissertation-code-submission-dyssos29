@@ -65,8 +65,6 @@ func run() error {
 		return fmt.Errorf("start River (check schema migrations): %w", err)
 	}
 
-	// Initially disabled: the shared queue also contains order.accepted,
-	// order.rejected and delivery.completed, which still need business handlers.
 	consumerEnabled := os.Getenv("PAYMENT_ORDER_PLACED_CONSUMER_ENABLED") == "true"
 	consumerCtx, consumerCancel := context.WithCancel(context.Background())
 	consumerDone := make(chan struct{})
@@ -75,7 +73,7 @@ func run() error {
 		go func() {
 			defer close(consumerDone)
 			consumerErrors <- messaging.RunOrderPlacedConsumer(
-				consumerCtx, dbPool, rabbitURL, messaging.PaymentEventsQueue)
+				consumerCtx, dbPool, rabbitURL, messaging.PaymentOrderPlacedQueue)
 		}()
 	}
 

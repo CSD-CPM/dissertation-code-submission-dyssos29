@@ -21,6 +21,18 @@
   ],
   "queues": [
     {
+      "name": "fd.payment.order-placed.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fd.events.dlx.v1",
+        "x-dead-letter-routing-key": "payment.failed"
+      }
+    },
+    {
       "name": "fd.payment.events.v1",
       "vhost": "/",
       "durable": true,
@@ -88,7 +100,7 @@
     {
       "source": "fd.events.v1",
       "vhost": "/",
-      "destination": "fd.payment.events.v1",
+      "destination": "fd.payment.order-placed.v1",
       "destination_type": "queue",
       "routing_key": "order.placed",
       "arguments": {}

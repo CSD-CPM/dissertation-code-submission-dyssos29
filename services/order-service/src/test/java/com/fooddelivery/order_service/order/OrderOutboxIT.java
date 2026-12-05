@@ -66,7 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
 )
 class OrderOutboxIT {
     private static final String EXCHANGE = "fd.events.v1";
-    private static final String PAYMENT_QUEUE = "fd.payment.events.v1";
+    private static final String PAYMENT_QUEUE = "fd.payment.order-placed.v1";
     private static final String EVENT = "order.placed";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
