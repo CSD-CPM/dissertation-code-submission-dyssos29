@@ -65,6 +65,49 @@ jobs:
               gateway/envoy/foundation-descriptor.pb
             exit 1
           fi
+      - name: Validate Saga Event Contracts
+        uses: GrantBirki/json-yaml-validate@v5
+        with:
+          mode: "fail"
+          json_schema_version: "draft-2020-12"
+          use_ajv_formats: "true"
+          schema_mappings: |
+            - type: json
+              schema: contracts/events/v1/order.placed.schema.json
+              files:
+                - contracts/events/v1/examples/order.placed.json
+            - type: json
+              schema: contracts/events/v1/order.accepted.schema.json
+              files:
+                - contracts/events/v1/examples/order.accepted.json
+            - type: json
+              schema: contracts/events/v1/order.rejected.schema.json
+              files:
+                - contracts/events/v1/examples/order.rejected.json
+            - type: json
+              schema: contracts/events/v1/payment.escrow-funded.schema.json
+              files:
+                - contracts/events/v1/examples/payment.escrow-funded.json
+            - type: json
+              schema: contracts/events/v1/payment.escrow-safe.schema.json
+              files:
+                - contracts/events/v1/examples/payment.escrow-safe.json
+            - type: json
+              schema: contracts/events/v1/payment.funding-suspended.schema.json
+              files:
+                - contracts/events/v1/examples/payment.funding-suspended.json
+            - type: json
+              schema: contracts/events/v1/payment.refunded.schema.json
+              files:
+                - contracts/events/v1/examples/payment.refunded.json
+            - type: json
+              schema: contracts/events/v1/payment.settled.schema.json
+              files:
+                - contracts/events/v1/examples/payment.settled.json
+            - type: json
+              schema: contracts/events/v1/delivery.completed.schema.json
+              files:
+                - contracts/events/v1/examples/delivery.completed.json
   # ==========================================================
   # Spring Boot services
   # ==========================================================
@@ -101,6 +144,10 @@ jobs:
       - name: Run tests and verify service
         working-directory: ${{ matrix.directory }}
         run: ./mvnw -B -ntp verify
+      - name: Run Order Service integration tests
+        if: matrix.name == 'order-service'
+        working-directory: services/order-service
+        run: ./mvnw -B -ntp -Dtest=OrderOutboxIT test
       - name: Verify OCI image construction with Jib
         working-directory: ${{ matrix.directory }}
         run: >
@@ -184,6 +231,125 @@ jobs:
             "./${{ matrix.directory }}/cmd/server"
 
           test -f "${RUNNER_TEMP}/${{ matrix.name }}.tar"
+  # ==========================================================
+  # Payment Service integration tests
+  # ==========================================================
+  payment-integration:
+    name: Payment / Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-postgres-password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: platform
+          RABBITMQ_DEFAULT_PASS: ci-rabbitmq-password
+        ports:
+          - 5672:5672
+          - 15672:15672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      PGPASSWORD: ci-postgres-password
+      PAYMENT_TEST_DATABASE_URL: postgres://payment_service_user:ci-payment-password@127.0.0.1:5432/payment_service_it_db?sslmode=disable
+      PAYMENT_TEST_RABBITMQ_URL: amqp://platform:ci-rabbitmq-password@127.0.0.1:5672/c302-payment-it
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.6"
+          cache: true
+          cache-dependency-path: services/payment-service/go.mod
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Initialize integration database
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          psql -h 127.0.0.1 -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE payment_service_user
+            LOGIN PASSWORD 'ci-payment-password';
+          SQL
+
+          psql -h 127.0.0.1 -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE payment_service_it_db OWNER payment_service_user;"
+
+          for script in \
+            infrastructure/postgres/payment/payments.sql \
+            infrastructure/postgres/processed-messages/payment-processed-messages.sql \
+            infrastructure/postgres/river/river-schema.sql
+          do
+            psql -h 127.0.0.1 -U postgres \
+              -d payment_service_it_db \
+              -v ON_ERROR_STOP=1 \
+              -f "$script"
+          done
+      - name: Install matching River CLI and migrate
+        working-directory: services/payment-service
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          river_version="$(go list -m -f '{{.Version}}' github.com/riverqueue/river)"
+          echo "Installing River CLI version ${river_version}"
+
+          go install "github.com/riverqueue/river/cmd/river@${river_version}"
+
+          "$(go env GOPATH)/bin/river" migrate-up \
+            --database-url "$PAYMENT_TEST_DATABASE_URL" \
+            --schema river
+      - name: Initialize RabbitMQ integration vhost
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          base="http://127.0.0.1:15672/api"
+          auth="platform:ci-rabbitmq-password"
+
+          curl --fail-with-body --silent --show-error \
+            -u "$auth" \
+            -X PUT "$base/vhosts/c302-payment-it"
+
+          curl --fail-with-body --silent --show-error \
+            -u "$auth" \
+            -H "Content-Type: application/json" \
+            -X PUT \
+            -d '{"configure":".*","write":".*","read":".*"}' \
+            "$base/permissions/c302-payment-it/platform"
+      - name: Run Payment Service integration tests
+        working-directory: services/payment-service
+        run: >
+          go test -tags=integration
+          -v -count=1 -timeout 4m
+          ./...
   # ==========================================================
   # Flutter workspace
   # ==========================================================
@@ -290,6 +456,7 @@ jobs:
       - go-services
       - flutter
       - infrastructure
+      - payment-integration
     runs-on: ubuntu-latest
 
     steps:
@@ -302,6 +469,7 @@ jobs:
             "${{ needs.go-services.result }}"
             "${{ needs.flutter.result }}"
             "${{ needs.infrastructure.result }}"
+            "${{ needs.payment-integration.result }}"
           )
 
           for result in "${results[@]}"; do

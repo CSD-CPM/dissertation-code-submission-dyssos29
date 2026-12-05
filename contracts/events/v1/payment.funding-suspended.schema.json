@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.funding-suspended / v1",
+  "description": "Funding eligibility is no longer trustworthy; consumer revokes eligibility/applies financial hold if revision is current.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "payment.funding-suspended"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "const": "payment-service"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "paymentId",
+        "orderId",
+        "escrowId",
+        "paymentRevision",
+        "reasonCode"
+      ],
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "escrowId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique escrow identifier; concrete on-chain encoding is specified with the escrow contract."
+        },
+        "paymentRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonically increasing Payment aggregate revision."
+        },
+        "reasonCode": {
+          "type": "string",
+          "enum": [
+            "REORG_SUSPECTED",
+            "REORG_CONFIRMED",
+            "FUNDING_INCONSISTENT"
+          ],
+          "description": "Classification of why previously granted funding confidence is suspended."
+        }
+      }
+    }
+  }
+}

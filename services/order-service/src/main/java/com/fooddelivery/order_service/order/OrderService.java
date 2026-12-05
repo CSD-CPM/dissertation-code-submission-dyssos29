@@ -3,6 +3,7 @@ package com.fooddelivery.order_service.order;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.fooddelivery.order_service.messaging.OrderSagaEventScheduler;
 import com.fooddelivery.order_service.grpc.client.RestaurantQuotationGrpcClient;
 import com.fooddelivery.order_service.grpc.client.RestaurantQuotationGrpcClient.RequestedLine;
 import io.grpc.Status;
@@ -11,10 +12,15 @@ import io.grpc.Status;
 public class OrderService {
     private final OrderRepository repository;
     private final RestaurantQuotationGrpcClient quotationClient;
+    private final OrderSagaEventScheduler sagaEventScheduler;
 
-    public OrderService(OrderRepository repository, RestaurantQuotationGrpcClient quotationClient) {
+    public OrderService(
+            OrderRepository repository,
+            RestaurantQuotationGrpcClient quotationClient,
+            OrderSagaEventScheduler sagaEventScheduler) {
         this.repository = repository;
         this.quotationClient = quotationClient;
+        this.sagaEventScheduler = sagaEventScheduler;
     }
 
     @Transactional
@@ -64,7 +70,15 @@ public class OrderService {
                 snapshots,
                 quote.totalMinorUnits());
 
-        return repository.save(order);
+        OrderEntity savedOrder = repository.save(order);
+
+        sagaEventScheduler.schedulePlaced(
+                savedOrder.getId(),
+                savedOrder.getCustomerSub(),
+                savedOrder.getRestaurantId(),
+                savedOrder.getTotalMinorUnits());
+
+        return savedOrder;
     }
 
     @Transactional(readOnly = true)
