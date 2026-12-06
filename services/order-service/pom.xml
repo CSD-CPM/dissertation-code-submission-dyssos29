@@ -142,8 +142,29 @@
         <artifactId>testcontainers-rabbitmq</artifactId>
         <scope>test</scope>
     </dependency>
+    <dependency>
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>3.0.9</version>
+    </dependency>
 	</dependencies>
 	<build>
+    <resources>
+        <resource>
+            <directory>src/main/resources</directory>
+            <filtering>false</filtering>
+        </resource>
+
+        <resource>
+            <directory>../../contracts/events/v1</directory>
+            <targetPath>schemas/events/v1</targetPath>
+            <filtering>false</filtering>
+            <includes>
+                <include>payment.escrow-funded.schema.json</include>
+                <include>payment.funding-suspended.schema.json</include>
+            </includes>
+        </resource>
+    </resources>
 		<plugins>
       <plugin>
         <groupId>org.codehaus.mojo</groupId>

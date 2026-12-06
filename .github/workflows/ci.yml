@@ -147,7 +147,7 @@ jobs:
       - name: Run Order Service integration tests
         if: matrix.name == 'order-service'
         working-directory: services/order-service
-        run: ./mvnw -B -ntp -Dtest=OrderOutboxIT test
+        run: ./mvnw -B -ntp "-Dtest=OrderOutboxIT,PaymentFundingConsumerIT" verify
       - name: Verify OCI image construction with Jib
         working-directory: ${{ matrix.directory }}
         run: >
