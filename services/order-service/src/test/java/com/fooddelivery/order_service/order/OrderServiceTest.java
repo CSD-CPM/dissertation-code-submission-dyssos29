@@ -174,6 +174,9 @@ class OrderServiceTest {
         assertEquals(
                 OrderState.PLACED,
                 result.getStatus());
+        assertEquals(false, result.isFundingEligible());
+        assertEquals(0, result.getPaymentRevision());
+        assertEquals(false, result.isFinancialHold());
     }
 
     @Test
@@ -264,28 +267,28 @@ class OrderServiceTest {
     // Valid status transitions
     // ==========================================================
     @Test
-    void placedOrderCanBeAccepted() {
+    void unfundedOrderCannotBeAccepted() {
         OrderEntity order = persistedOrder(
-                        "customer-1",
-                        "owner-1");
+                "customer-1",
+                "owner-1");
 
-        when(repository.findByIdForUpdate(
-                order.getId()))
+        when(repository.findByIdForUpdate(order.getId()))
                 .thenReturn(Optional.of(order));
-        when(repository.save(order))
-                .thenReturn(order);
 
-        OrderEntity result =
-                service().updateStatus(
+        StatusRuntimeException exception = assertThrows(
+                StatusRuntimeException.class,
+                () -> service().updateStatus(
                         "owner-1",
                         order.getId(),
-                        OrderState.ACCEPTED);
+                        OrderState.ACCEPTED));
 
         assertEquals(
-                OrderState.ACCEPTED,
-                result.getStatus());
+                Status.Code.FAILED_PRECONDITION,
+                exception.getStatus().getCode());
+        assertEquals(OrderState.PLACED, order.getStatus());
 
-        verify(repository).save(order);
+        verify(repository, never()).save(any(OrderEntity.class));
+        verifyNoInteractions(sagaEventScheduler);
     }
 
     @Test
@@ -311,6 +314,7 @@ class OrderServiceTest {
                 result.getStatus());
 
         verify(repository).save(order);
+        verify(sagaEventScheduler).scheduleRejected(order.getId(), null);
     }
 
     // ==========================================================

@@ -85,3 +85,8 @@ namastack:
       enable-json: true
       publisher-confirm-timeout: 10s
       fail-on-unroutable: true
+
+order:
+  messaging:
+    escrow-funded-consumer-enabled: ${ORDER_ESCROW_FUNDED_CONSUMER_ENABLED:false}
+    funding-suspended-consumer-enabled: ${ORDER_FUNDING_SUSPENDED_CONSUMER_ENABLED:false}

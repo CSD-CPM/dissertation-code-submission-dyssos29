@@ -168,9 +168,24 @@ public class OrderService {
                     .asRuntimeException();
         }
 
-        order.setStatus(targetStatus);
+        if (targetStatus == OrderState.ACCEPTED &&
+                (!order.isFundingEligible() || order.isFinancialHold())) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription(
+                            "Order acceptance requires verified escrow funding.")
+                    .asRuntimeException();
+        }
 
-        return repository.save(order);
+        order.setStatus(targetStatus);
+        OrderEntity savedOrder = repository.save(order);
+
+        if (targetStatus == OrderState.ACCEPTED) {
+            sagaEventScheduler.scheduleAccepted(savedOrder.getId());
+        } else {
+            sagaEventScheduler.scheduleRejected(savedOrder.getId(), null);
+        }
+
+        return savedOrder;
     }
 
     // ==========================================================
