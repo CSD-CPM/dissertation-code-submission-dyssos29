@@ -61,17 +61,25 @@ public class PaymentFundingEventHandler {
 
         UUID eventId = UUID.fromString(
                 root.path("eventId").asText());
-
         UUID aggregateId = UUID.fromString(
                 root.path("aggregateId").asText());
-
+        UUID correlationId = UUID.fromString(
+                root.path("correlationId").asText());
+        UUID paymentId = UUID.fromString(
+                payload.path("paymentId").asText());
         UUID orderId = UUID.fromString(
                 payload.path("orderId").asText());
 
-        // Cross-field business invariant, not expressed by JSON Schema.
-        if (!aggregateId.equals(orderId)) {
+        // Payment events identify the Payment aggregate, not the Order aggregate.
+        if (!aggregateId.equals(paymentId)) {
             throw new InvalidPaymentEventException(
-                    "Aggregate ID does not match order ID");
+                    "Aggregate ID does not match payment ID");
+        }
+
+        // The Order ID correlates the events belonging to the same Saga.
+        if (!correlationId.equals(orderId)) {
+            throw new InvalidPaymentEventException(
+                    "Correlation ID does not match order ID");
         }
 
         // Check the event really corresponds to the listener's queue.

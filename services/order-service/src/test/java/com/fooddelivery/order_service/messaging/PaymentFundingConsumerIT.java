@@ -197,6 +197,20 @@ class PaymentFundingConsumerIT {
             String orderId,
             UUID eventId,
             long revision) {
+        return event(
+                type,
+                orderId,
+                UUID.randomUUID(),
+                eventId,
+                revision);
+    }
+
+    private String event(
+            String type,
+            String orderId,
+            UUID paymentId,
+            UUID eventId,
+            long revision) {
         String specificFields = switch (type) {
             case "payment.escrow-funded" -> """
                     "confirmationLevel":"L2_INCLUDED",
@@ -231,8 +245,8 @@ class PaymentFundingConsumerIT {
                 eventId,
                 type,
                 orderId,
-                orderId,
-                UUID.randomUUID(),
+                paymentId,
+                paymentId,
                 orderId,
                 revision,
                 specificFields);
@@ -316,6 +330,7 @@ class PaymentFundingConsumerIT {
 
     private void publishFundingEvents(
             String orderId,
+            UUID paymentId,
             UUID fundedEventId,
             UUID suspendedEventId) {
         publish(
@@ -323,6 +338,7 @@ class PaymentFundingConsumerIT {
                 event(
                         "payment.escrow-funded",
                         orderId,
+                        paymentId,
                         fundedEventId,
                         10));
 
@@ -331,6 +347,7 @@ class PaymentFundingConsumerIT {
                 event(
                         "payment.funding-suspended",
                         orderId,
+                        paymentId,
                         suspendedEventId,
                         11));
     }
@@ -448,16 +465,23 @@ class PaymentFundingConsumerIT {
     void suspensionRevokesEligibilityAndBlocksAcceptance()
             throws Exception {
         OrderEntity order = createOrder();
+        UUID paymentId = UUID.randomUUID();
 
         publish("payment.escrow-funded",
                 event("payment.escrow-funded",
-                        order.getId(), UUID.randomUUID(), 1));
+                        order.getId(),
+                        paymentId,
+                        UUID.randomUUID(),
+                        1));
 
         await(() -> revision(order.getId()) == 1);
 
         publish("payment.funding-suspended",
                 event("payment.funding-suspended",
-                        order.getId(), UUID.randomUUID(), 2));
+                        order.getId(),
+                        paymentId,
+                        UUID.randomUUID(),
+                        2));
 
         await(() -> revision(order.getId()) == 2);
 
@@ -480,10 +504,15 @@ class PaymentFundingConsumerIT {
     void duplicateAndOlderEventsDoNotOverwriteNewerState()
             throws Exception {
         OrderEntity order = createOrder();
+        UUID paymentId = UUID.randomUUID();
         UUID suspensionId = UUID.randomUUID();
+
         String suspension = event(
                 "payment.funding-suspended",
-                order.getId(), suspensionId, 5);
+                order.getId(),
+                paymentId,
+                suspensionId,
+                5);
 
         publish("payment.funding-suspended", suspension);
         await(() -> revision(order.getId()) == 5);
@@ -496,7 +525,10 @@ class PaymentFundingConsumerIT {
 
         publish("payment.escrow-funded",
                 event("payment.escrow-funded",
-                        order.getId(), staleId, 4));
+                        order.getId(),
+                        paymentId,
+                        staleId,
+                        4));
 
         await(() -> processed(staleId) == 1);
 
@@ -691,6 +723,7 @@ class PaymentFundingConsumerIT {
         OrderEntity order = createOrder();
         String orderId = order.getId();
 
+        UUID paymentId = UUID.randomUUID();
         UUID fundedEventId = UUID.randomUUID();
         UUID suspendedEventId = UUID.randomUUID();
 
@@ -700,6 +733,7 @@ class PaymentFundingConsumerIT {
         try (HeldOrderLock lock = holdOrderLock(orderId)) {
             publishFundingEvents(
                     orderId,
+                    paymentId,
                     fundedEventId,
                     suspendedEventId);
 
@@ -792,5 +826,57 @@ class PaymentFundingConsumerIT {
         assertEquals(0, revision(order.getId()));
         assertFalse(eligible(order.getId()));
         assertEquals(0, processed(eventId));
+    }
+
+    @Test
+    void aggregateIdMustMatchPaymentId() throws Exception {
+        for (String type : List.of(
+                "payment.escrow-funded",
+                "payment.funding-suspended")) {
+            OrderEntity order = createOrder();
+
+            String valid = event(
+                    type,
+                    order.getId(),
+                    UUID.randomUUID(),
+                    1);
+
+            JsonNode parsed = JSON.readTree(valid);
+            String originalAggregateId =
+                    parsed.path("aggregateId").asText();
+
+            String invalid = valid.replace(
+                    "\"aggregateId\":\"" + originalAggregateId + "\"",
+                    "\"aggregateId\":\"" + UUID.randomUUID() + "\"");
+
+            assertNotEquals(valid, invalid);
+            assertDeadLettered(type, invalid);
+            assertEquals(0, revision(order.getId()));
+            assertFalse(eligible(order.getId()));
+        }
+    }
+
+    @Test
+    void correlationIdMustMatchOrderId() throws Exception {
+        for (String type : List.of(
+                "payment.escrow-funded",
+                "payment.funding-suspended")) {
+            OrderEntity order = createOrder();
+
+            String valid = event(
+                    type,
+                    order.getId(),
+                    UUID.randomUUID(),
+                    1);
+
+            String invalid = valid.replace(
+                    "\"correlationId\":\"" + order.getId() + "\"",
+                    "\"correlationId\":\"" + UUID.randomUUID() + "\"");
+
+            assertNotEquals(valid, invalid);
+            assertDeadLettered(type, invalid);
+            assertEquals(0, revision(order.getId()));
+            assertFalse(eligible(order.getId()));
+        }
     }
 }
