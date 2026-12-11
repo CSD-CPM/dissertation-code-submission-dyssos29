@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.settled / v1",
+  "description": "Escrow distributed its immutable restaurant/courier/treasury/reserve payouts; L1-backed finality verified.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "payment.settled"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "const": "payment-service"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "paymentId",
+        "orderId",
+        "escrowId",
+        "settlementTxHash",
+        "confirmationLevel",
+        "eurcBaseUnits"
+      ],
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "escrowId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique escrow identifier; concrete on-chain encoding is specified with the escrow contract."
+        },
+        "settlementTxHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{64}$",
+          "description": "Ethereum transaction hash (32 bytes, hex encoded)."
+        },
+        "confirmationLevel": {
+          "const": "L1_FINALIZED"
+        },
+        "eurcBaseUnits": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$",
+          "description": "Positive whole-number amount encoded as a base-10 string; no floating point."
+        }
+      }
+    }
+  }
+}
