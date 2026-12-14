@@ -165,6 +165,8 @@ func hasCanonicalConfirmation(
 		operation.PaymentID != paymentID ||
 		operation.Type != expectedType ||
 		!operation.IsCanonical ||
+		operation.ReceiptSuccess == nil ||
+		!*operation.ReceiptSuccess ||
 		operation.Validate() != nil {
 		return false
 	}

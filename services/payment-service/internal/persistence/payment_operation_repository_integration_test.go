@@ -496,8 +496,8 @@ func (f *operationTestFixture) assertCanonicalAttemptUnique(
 }
 
 // reorgRefund verifies that an observed refund receipt
-// may become noncanonical while retaining the original
-// transaction and receipt evidence.
+// cannot be invalidated through ordinary AdvanceTx.
+// The original transaction and receipt remain unchanged.
 func (f *operationTestFixture) reorgRefund() domain.PaymentOperation {
 	f.t.Helper()
 
@@ -533,46 +533,11 @@ func (f *operationTestFixture) reorgRefund() domain.PaymentOperation {
 	reorged.Status = domain.OperationReorged
 	reorged.IsCanonical = false
 	reorged.ReorgDetectedAt = &reorgTime
-	reorged = f.advance(included, reorged)
-
-	if reorged.IsCanonical ||
-		!bytes.Equal(
-			reorged.TransactionHash,
-			included.TransactionHash,
-		) ||
-		!bytes.Equal(
-			reorged.ReceiptBlockHash,
-			included.ReceiptBlockHash,
-		) {
-		f.t.Fatal("reorganization did not preserve receipt history")
+	_, err := f.repo.AdvanceTx(f.ctx, f.tx, included, reorged)
+	if !errors.Is(err, domain.ErrInvalidOperationTransition) {
+		f.t.Fatalf("direct invalidation must be rejected: %v", err)
 	}
-
-	return reorged
-}
-
-// assertRetryAfterReorg verifies the repository may
-// persist a new PREPARED attempt after the old attempt
-// has become REORGED.
-//
-// This tests persistence eligibility ONLY.
-// It does not authorize an external Ethereum retry.
-func (f *operationTestFixture) assertRetryAfterReorg(
-	reorged domain.PaymentOperation,
-) {
-	f.t.Helper()
-
-	retry := f.newPrepared(
-		reorged.Type,
-		reorged.LogicalOperationID,
-		reorged.AttemptNumber+1,
-	)
-
-	stored := f.insertPrepared(retry)
-
-	if stored.AttemptNumber != 2 ||
-		stored.LogicalOperationID != reorged.LogicalOperationID {
-		f.t.Fatal("incorrect retry attempt identity")
-	}
+	return included
 }
 
 // rollbackSavepoint restores the transaction after
@@ -718,9 +683,8 @@ func TestPaymentOperationRepositoryIntegration(t *testing.T) {
 	fixture.assertUnresolvedAttemptConflict(history.Finalized)
 	fixture.assertCanonicalAttemptUnique(history.Finalized)
 
-	// Verify receipt history is preserved after a reorg.
-	reorged := fixture.reorgRefund()
-	fixture.assertRetryAfterReorg(reorged)
+	// Direct invalidation must use the financial recovery coordinator.
+	fixture.reorgRefund()
 
 	// All synthetic rows must disappear on rollback.
 	if err := tx.Rollback(); err != nil {

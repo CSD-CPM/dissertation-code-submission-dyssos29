@@ -24,6 +24,8 @@ var (
 //
 // One row represents one attempt, not the entire logical
 // operation. A retry or replacement uses a new attempt row.
+// Re-inclusion of the same transaction retains its attempt row
+// and creates a new observation in payment_operation_receipts.
 //
 // The repository never commits, rolls back, signs or
 // submits blockchain transactions.
@@ -97,7 +99,7 @@ func (r *PaymentOperationRepository) getByIDTx(
 //   - The parent Payment exists and can be locked.
 //   - Frozen escrow terms already exist.
 //   - The operation is structurally valid and PREPARED.
-//   - There is no unresolved or canonical attempt for
+//   - There is no unresolved or successful canonical attempt for
 //     the same Payment and operation type.
 //   - Database uniqueness constraints are satisfied.
 //
@@ -158,7 +160,8 @@ func (r *PaymentOperationRepository) InsertPreparedTx(
 	// creation of another attempt of the same type.
 	//
 	// This includes PREPARED, SUBMITTED, L2_INCLUDED,
-	// L2_SAFE and L1_FINALIZED.
+	// L2_SAFE and successful L1_FINALIZED attempts.
+	// A finalized reverted receipt no longer blocks a retry.
 	//
 	// FAILED and REORGED attempts remain as history,
 	// but retry authorization still requires external
@@ -172,6 +175,7 @@ func (r *PaymentOperationRepository) InsertPreparedTx(
 			WHERE payment_id = ?::uuid
 			AND operation_type = ?
 			AND status NOT IN ('FAILED', 'REORGED')
+			AND NOT (status = 'L1_FINALIZED' AND receipt_success IS FALSE)
 		)`,
 		operation.PaymentID,
 		string(operation.Type),
@@ -246,7 +250,32 @@ func (r *PaymentOperationRepository) InsertPreparedTx(
 //
 // The application layer must supply verified evidence
 // and coordinate financial holds and business effects.
+// Receipt invalidation is reserved for the financial recovery
+// coordinator, which must also persist the recovery audit.
 func (r *PaymentOperationRepository) AdvanceTx(
+	ctx context.Context,
+	tx bun.Tx,
+	before domain.PaymentOperation,
+	after domain.PaymentOperation,
+) (domain.PaymentOperation, error) {
+	if tx.Tx == nil {
+		return domain.PaymentOperation{}, ErrPaymentTxRequired
+	}
+
+	if after.Status == domain.OperationReorged {
+		return domain.PaymentOperation{}, fmt.Errorf(
+			"%w: invalidation requires financial recovery coordinator",
+			domain.ErrInvalidOperationTransition,
+		)
+	}
+
+	return r.advanceTx(ctx, tx, before, after)
+}
+
+// advanceTx is reserved for internal transactional coordination.
+// PostgreSQL requires a recovery audit before invalidation can commit.
+// Any error requires rollback to the enclosing transaction or savepoint.
+func (r *PaymentOperationRepository) advanceTx(
 	ctx context.Context,
 	tx bun.Tx,
 	before domain.PaymentOperation,
@@ -283,6 +312,39 @@ func (r *PaymentOperationRepository) AdvanceTx(
 		return domain.PaymentOperation{}, err
 	}
 
+	// Never reactivate an old transaction while a replacement attempt
+	// is unresolved or successfully confirmed. The monitor must
+	// reconcile competing attempts and financial holds first.
+	if current.Status == domain.OperationReorged {
+		var competing bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM public.payment_operations
+				WHERE payment_id = ?::uuid
+				AND operation_type = ?
+				AND id <> ?::uuid
+				AND status NOT IN ('FAILED', 'REORGED')
+				AND NOT (status = 'L1_FINALIZED' AND receipt_success IS FALSE)
+			)`,
+			current.PaymentID,
+			string(current.Type),
+			current.ID,
+		).Scan(&competing)
+
+		if err != nil {
+			return domain.PaymentOperation{}, err
+		}
+		if competing {
+			return domain.PaymentOperation{}, fmt.Errorf(
+				"%w: a replacement attempt is unresolved",
+				ErrOperationConflict,
+			)
+		}
+	}
+
+	// PostgreSQL maintains the receipt observation and its reference
+	// atomically with the operation update.
 	result, err := tx.ExecContext(ctx, `
 		UPDATE public.payment_operations
 		SET

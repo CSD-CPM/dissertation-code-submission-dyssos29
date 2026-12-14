@@ -17,25 +17,29 @@ func (s OperationStatus) CanTransitionTo(next OperationStatus) bool {
 		return next == OperationSubmitted ||
 			next == OperationFailed
 	case OperationSubmitted:
-		return next == OperationL2Included ||
-			next == OperationFailed
+		return next == OperationL2Included
 	case OperationL2Included:
 		return next == OperationL2Safe ||
 			next == OperationReorged
 	case OperationL2Safe:
 		return next == OperationL1Finalized ||
 			next == OperationReorged
+	case OperationReorged:
+		// The same transaction can be observed in a different block.
+		return next == OperationL2Included
 	default:
 		return false
 	}
 }
 
-// ValidateOperationTransition enforces one-way progress
+// ValidateOperationTransition enforces confirmation progress
 // for an individual blockchain transaction attempt.
 //
 // Replacement/retry transactions use new attempt rows.
 // Receipt evidence already observed cannot be silently
 // overwritten during promotion or reorganization.
+// A re-inclusion creates a new receipt observation; the
+// repository retains the original evidence in receipt history.
 func ValidateOperationTransition(
 	before, after PaymentOperation,
 ) error {
@@ -75,6 +79,11 @@ func ValidateOperationTransition(
 		))
 	}
 
+	// The persisted receipt reference is database-managed.
+	if !reflect.DeepEqual(before.CurrentReceiptID, after.CurrentReceiptID) {
+		return invalid("receipt reference is database-managed")
+	}
+
 	// Once a transaction hash is recorded for an attempt,
 	// it must remain unchanged.
 	if len(before.TransactionHash) != 0 &&
@@ -85,37 +94,55 @@ func ValidateOperationTransition(
 		return invalid("transaction hash changed")
 	}
 
-	// The receipt's original block evidence is preserved,
-	// including when an L2 inclusion is later reorganized.
-	if before.ReceiptBlockNumber != nil {
-		if !reflect.DeepEqual(
-			before.ReceiptBlockNumber,
-			after.ReceiptBlockNumber,
-		) ||
-			!bytes.Equal(
-				before.ReceiptBlockHash,
-				after.ReceiptBlockHash,
+	// Submission identity remains unchanged across every inclusion.
+	if !isPreservedObservation(before.SubmittedAt, after.SubmittedAt) {
+		return invalid("submission observation changed")
+	}
+
+	if before.Status == OperationReorged {
+		if bytes.Equal(before.ReceiptBlockHash, after.ReceiptBlockHash) {
+			return invalid("same-block recanonicalization is unsupported")
+		}
+		if after.L2IncludedAt.Before(*before.ReorgDetectedAt) {
+			return invalid("re-inclusion predates invalidation")
+		}
+	} else {
+		// The receipt's original block evidence is preserved,
+		// including when an L2 inclusion is later reorganized.
+		if before.ReceiptBlockNumber != nil {
+			if !reflect.DeepEqual(
+				before.ReceiptBlockNumber,
+				after.ReceiptBlockNumber,
 			) ||
-			!reflect.DeepEqual(
-				before.ReceiptSuccess,
-				after.ReceiptSuccess,
-			) {
-			return invalid("observed receipt evidence changed")
+				!bytes.Equal(
+					before.ReceiptBlockHash,
+					after.ReceiptBlockHash,
+				) ||
+				!reflect.DeepEqual(
+					before.ReceiptSuccess,
+					after.ReceiptSuccess,
+				) {
+				return invalid("observed receipt evidence changed")
+			}
+		}
+
+		// Historical timestamps may be added as confirmation
+		// progresses, but existing observations cannot change.
+		timestamps := [][2]any{
+			{before.L2IncludedAt, after.L2IncludedAt},
+			{before.L2SafeAt, after.L2SafeAt},
+		}
+
+		for _, pair := range timestamps {
+			if !isPreservedObservation(pair[0], pair[1]) {
+				return invalid("recorded observation was overwritten")
+			}
 		}
 	}
 
-	// Historical timestamps may be added as confirmation
-	// progresses, but existing observations cannot change.
-	timestamps := [][2]any{
-		{before.SubmittedAt, after.SubmittedAt},
-		{before.L2IncludedAt, after.L2IncludedAt},
-		{before.L2SafeAt, after.L2SafeAt},
-	}
-
-	for _, pair := range timestamps {
-		if !isPreservedObservation(pair[0], pair[1]) {
-			return invalid("recorded observation was overwritten")
-		}
+	if after.Status == OperationReorged &&
+		!reflect.DeepEqual(before.L2SafeAt, after.L2SafeAt) {
+		return invalid("invalidation cannot promote confidence")
 	}
 
 	if !before.UpdatedAt.IsZero() &&

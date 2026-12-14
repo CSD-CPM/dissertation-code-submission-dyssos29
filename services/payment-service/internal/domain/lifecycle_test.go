@@ -91,6 +91,7 @@ func TestOperationLifecycle(t *testing.T) {
 	included := includedOperation()
 	included.TransactionHash = bytes.Clone(submitted.TransactionHash)
 	included.SubmittedAt = &now
+	included.L2IncludedAt = &now
 
 	safe := included
 	safe.Status = OperationL2Safe

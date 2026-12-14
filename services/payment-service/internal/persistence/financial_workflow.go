@@ -262,14 +262,14 @@ func financialTransitionSpec(
 }
 
 // canonicalOperationTx selects persisted canonical
-// operation evidence while holding the Payment lock.
+// successful operation evidence while holding the Payment lock.
 //
 // The explicit limit and count reject contradictory
 // evidence instead of selecting an arbitrary row.
 //
 // PostgreSQL's partial unique index independently
-// enforces at most one currently canonical attempt
-// per Payment and operation type.
+// enforces at most one currently canonical
+// successful attempt per Payment and operation type.
 func (w *FinancialWorkflow) canonicalOperationTx(
 	ctx context.Context,
 	tx bun.Tx,
@@ -282,6 +282,7 @@ func (w *FinancialWorkflow) canonicalOperationTx(
 		WHERE payment_id = ?::uuid
 			AND operation_type = ?
 			AND is_canonical = TRUE
+			AND receipt_success IS TRUE
 		ORDER BY id
 		LIMIT 2`,
 		paymentID, string(operationType),

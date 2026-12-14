@@ -21,7 +21,7 @@ func includedOperation() PaymentOperation {
 	o := validOperation()
 	block := int64(100)
 	success := true
-	now := time.Now().UTC()
+	now := time.Unix(1, 0).UTC()
 
 	o.Status = OperationL2Included
 	o.TransactionHash = make([]byte, 32)
@@ -29,6 +29,7 @@ func includedOperation() PaymentOperation {
 	o.ReceiptBlockHash = make([]byte, 32)
 	o.ReceiptSuccess = &success
 	o.IsCanonical = true
+	o.SubmittedAt = &now
 	o.L2IncludedAt = &now
 
 	return o

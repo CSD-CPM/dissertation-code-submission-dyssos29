@@ -37,7 +37,8 @@ const (
 	OperationL2Safe      OperationStatus = "L2_SAFE"
 	OperationL1Finalized OperationStatus = "L1_FINALIZED"
 	OperationReorged     OperationStatus = "REORGED"
-	OperationFailed      OperationStatus = "FAILED"
+	// FAILED is a definitive pre-submission failure, not a reverted receipt.
+	OperationFailed OperationStatus = "FAILED"
 )
 
 func (s OperationStatus) Valid() bool {
@@ -60,6 +61,8 @@ var ErrInvalidOperation = errors.New("invalid payment operation")
 // PaymentOperation represents one on-chain transaction
 // attempt. A logical operation can contain multiple
 // attempts after failures or reorganizations.
+// The same transaction may also be re-included in a new block.
+// ReceiptSuccess is independent of confirmation and canonicality.
 type PaymentOperation struct {
 	ID                 string
 	PaymentID          string
@@ -69,7 +72,11 @@ type PaymentOperation struct {
 	Status             OperationStatus
 
 	// Ethereum hashes are 32 bytes when present.
-	TransactionHash    []byte
+	TransactionHash []byte
+
+	// CurrentReceiptID identifies the latest observation, including
+	// a REORGED observation. PostgreSQL maintains this reference.
+	CurrentReceiptID   *string
 	ReceiptBlockNumber *int64
 	ReceiptBlockHash   []byte
 	ReceiptSuccess     *bool
@@ -129,6 +136,11 @@ func (o PaymentOperation) Validate() error {
 			ErrInvalidOperation)
 	}
 
+	if o.CurrentReceiptID != nil &&
+		strings.TrimSpace(*o.CurrentReceiptID) == "" {
+		return fmt.Errorf("%w: empty receipt ID", ErrInvalidOperation)
+	}
+
 	if o.ReceiptSuccess != nil && o.ReceiptBlockNumber == nil {
 		return fmt.Errorf("%w: receipt outcome requires block evidence",
 			ErrInvalidOperation)
@@ -139,17 +151,26 @@ func (o PaymentOperation) Validate() error {
 		return fmt.Errorf("%w: empty failure reason", ErrInvalidOperation)
 	}
 
+	// Failure reasons describe definitive pre-submission failures.
+	if (o.FailureReason != nil) != (o.Status == OperationFailed) {
+		return fmt.Errorf("%w: failure reason conflicts with status",
+			ErrInvalidOperation)
+	}
+
 	switch o.Status {
 	case OperationPrepared:
 		if len(o.TransactionHash) != 0 ||
 			o.ReceiptBlockNumber != nil ||
 			o.ReceiptSuccess != nil ||
+			o.SubmittedAt != nil ||
 			o.IsCanonical {
 			return fmt.Errorf("%w: invalid prepared attempt",
 				ErrInvalidOperation)
 		}
 	case OperationSubmitted:
-		if len(o.TransactionHash) != 32 || o.IsCanonical {
+		if len(o.TransactionHash) != 32 ||
+			o.SubmittedAt == nil ||
+			o.IsCanonical {
 			return fmt.Errorf("%w: invalid submitted attempt",
 				ErrInvalidOperation)
 		}
@@ -157,10 +178,15 @@ func (o PaymentOperation) Validate() error {
 		if len(o.TransactionHash) != 32 ||
 			o.ReceiptBlockNumber == nil ||
 			o.ReceiptSuccess == nil ||
-			!*o.ReceiptSuccess ||
+			o.SubmittedAt == nil ||
 			!o.IsCanonical ||
 			o.L2IncludedAt == nil {
 			return fmt.Errorf("%w: invalid canonical receipt evidence",
+				ErrInvalidOperation)
+		}
+
+		if o.Status == OperationL2Included && o.L2SafeAt != nil {
+			return fmt.Errorf("%w: included state already has safe confirmation",
 				ErrInvalidOperation)
 		}
 
@@ -180,15 +206,32 @@ func (o PaymentOperation) Validate() error {
 		if len(o.TransactionHash) != 32 ||
 			o.ReceiptBlockNumber == nil ||
 			o.ReceiptSuccess == nil ||
-			!*o.ReceiptSuccess ||
+			o.SubmittedAt == nil ||
+			o.L2IncludedAt == nil ||
 			o.IsCanonical ||
 			o.ReorgDetectedAt == nil {
 			return fmt.Errorf("%w: invalid reorganization evidence",
 				ErrInvalidOperation)
 		}
 	case OperationFailed:
-		if o.IsCanonical {
-			return fmt.Errorf("%w: failed attempt cannot be canonical",
+		if len(o.TransactionHash) != 0 ||
+			o.SubmittedAt != nil ||
+			o.IsCanonical {
+			return fmt.Errorf("%w: invalid pre-submission failure",
+				ErrInvalidOperation)
+		}
+	}
+
+	// States before inclusion cannot carry receipt observations.
+	switch o.Status {
+	case OperationPrepared, OperationSubmitted, OperationFailed:
+		if o.ReceiptBlockNumber != nil ||
+			len(o.ReceiptBlockHash) != 0 ||
+			o.ReceiptSuccess != nil ||
+			o.CurrentReceiptID != nil ||
+			o.L2IncludedAt != nil ||
+			o.L2SafeAt != nil {
+			return fmt.Errorf("%w: unexpected receipt evidence",
 				ErrInvalidOperation)
 		}
 	}
@@ -202,6 +245,26 @@ func (o PaymentOperation) Validate() error {
 	if (o.ReorgDetectedAt != nil) != (o.Status == OperationReorged) {
 		return fmt.Errorf("%w: reorg timestamp conflicts with status",
 			ErrInvalidOperation)
+	}
+
+	// Observation timestamps must follow confirmation chronology.
+	var previous *time.Time
+	for _, stamp := range []*time.Time{
+		o.SubmittedAt,
+		o.L2IncludedAt,
+		o.L2SafeAt,
+		o.L1FinalizedAt,
+		o.ReorgDetectedAt,
+	} {
+		if stamp == nil {
+			continue
+		}
+		if stamp.IsZero() ||
+			(previous != nil && stamp.Before(*previous)) {
+			return fmt.Errorf("%w: observation timestamps out of order",
+				ErrInvalidOperation)
+		}
+		previous = stamp
 	}
 
 	return nil

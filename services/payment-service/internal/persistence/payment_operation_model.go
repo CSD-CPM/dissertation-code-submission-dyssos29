@@ -21,11 +21,12 @@ type operationRecord struct {
 	AttemptNumber int32  `bun:"attempt_number"`
 	Status        string `bun:"status"`
 
-	TransactionHash    []byte `bun:"transaction_hash"`
-	ReceiptBlockNumber *int64 `bun:"receipt_block_number"`
-	ReceiptBlockHash   []byte `bun:"receipt_block_hash"`
-	ReceiptSuccess     *bool  `bun:"receipt_success"`
-	IsCanonical        bool   `bun:"is_canonical"`
+	TransactionHash    []byte  `bun:"transaction_hash"`
+	CurrentReceiptID   *string `bun:"current_receipt_id,type:uuid"`
+	ReceiptBlockNumber *int64  `bun:"receipt_block_number"`
+	ReceiptBlockHash   []byte  `bun:"receipt_block_hash"`
+	ReceiptSuccess     *bool   `bun:"receipt_success"`
+	IsCanonical        bool    `bun:"is_canonical"`
 
 	SubmittedAt     *time.Time `bun:"submitted_at"`
 	L2IncludedAt    *time.Time `bun:"l2_included_at"`
@@ -53,6 +54,7 @@ func (r operationRecord) toDomain() (
 		Status:        domain.OperationStatus(r.Status),
 
 		TransactionHash:    append([]byte(nil), r.TransactionHash...),
+		CurrentReceiptID:   r.CurrentReceiptID,
 		ReceiptBlockNumber: r.ReceiptBlockNumber,
 		ReceiptBlockHash: append(
 			[]byte(nil), r.ReceiptBlockHash...,
@@ -73,6 +75,11 @@ func (r operationRecord) toDomain() (
 
 	if err := operation.Validate(); err != nil {
 		return domain.PaymentOperation{}, err
+	}
+
+	// Persisted receipt evidence must have a matching observation reference.
+	if (operation.CurrentReceiptID == nil) != (operation.ReceiptBlockNumber == nil) {
+		return domain.PaymentOperation{}, domain.ErrInvalidOperation
 	}
 
 	return operation, nil
