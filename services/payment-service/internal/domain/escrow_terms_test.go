@@ -179,3 +179,53 @@ func TestEscrowTermsValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestEscrowTermsValidateFrozenAcrossPaymentLifecycle(t *testing.T) {
+	statuses := []PaymentStatus{
+		PaymentFundingPending,
+		PaymentFunded,
+		PaymentRefundPending,
+		PaymentRefunded,
+		PaymentSettlementPending,
+		PaymentSettled,
+	}
+
+	for _, status := range statuses {
+		t.Run(string(status), func(t *testing.T) {
+			payment, terms := validEscrowTerms(t)
+			payment.Status = status
+
+			if err := terms.ValidateFrozen(payment); err != nil {
+				t.Fatalf(
+					"valid frozen terms rejected for %s: %v",
+					status, err,
+				)
+			}
+		})
+	}
+}
+
+func TestEscrowTermsCreationStillRequiresPendingPayment(t *testing.T) {
+	payment, terms := validEscrowTerms(t)
+	payment.Status = PaymentFunded
+
+	if !errors.Is(
+		terms.Validate(payment),
+		ErrInvalidEscrowTerms,
+	) {
+		t.Fatal("escrow creation after funding was accepted")
+	}
+}
+
+func TestValidateFrozenRejectsIncorrectAmount(t *testing.T) {
+	payment, terms := validEscrowTerms(t)
+	payment.Status = PaymentFunded
+	terms.EURCBaseUnits = big.NewInt(1)
+
+	if !errors.Is(
+		terms.ValidateFrozen(payment),
+		ErrInvalidEscrowTerms,
+	) {
+		t.Fatal("incorrect frozen escrow amount was accepted")
+	}
+}

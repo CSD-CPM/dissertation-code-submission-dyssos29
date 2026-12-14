@@ -109,6 +109,23 @@ func CalculateEscrowAllocations(total *big.Int) (EscrowAllocations, error) {
 // allocation invariants, plus the associated Payment
 // amount and funding-pending prerequisites.
 func (e EscrowTerms) Validate(payment Payment) error {
+	if payment.Status != PaymentFundingPending {
+		return fmt.Errorf(
+			"%w: escrow creation requires a funding-pending Payment",
+			ErrInvalidEscrowTerms,
+		)
+	}
+
+	return e.ValidateFrozen(payment)
+}
+
+// ValidateFrozen checks an existing immutable escrow
+// configuration against its associated Payment.
+//
+// Unlike creation-time validation, the Payment may
+// already be FUNDED, REFUND_PENDING, REFUNDED,
+// SETTLEMENT_PENDING or SETTLED.
+func (e EscrowTerms) ValidateFrozen(payment Payment) error {
 	if strings.TrimSpace(e.PaymentID) == "" ||
 		e.PaymentID != payment.ID {
 		return fmt.Errorf(
@@ -152,10 +169,9 @@ func (e EscrowTerms) Validate(payment Payment) error {
 	}
 
 	if payment.Currency != "EUR" ||
-		payment.Status != PaymentFundingPending ||
 		payment.TotalMinorUnits <= 0 {
 		return fmt.Errorf(
-			"%w: escrow requires a pending EUR Payment",
+			"%w: escrow requires a positive EUR Payment",
 			ErrInvalidEscrowTerms,
 		)
 	}
