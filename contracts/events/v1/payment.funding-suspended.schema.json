@@ -126,6 +126,13 @@
             ]
           },
           "then": {
+            "properties": {
+              "operationId": {},
+              "holdId": {},
+              "transactionHash": {},
+              "receiptBlockNumber": {},
+              "receiptBlockHash": {}
+            },
             "required": [
               "operationId",
               "holdId",
