@@ -12,8 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dyssos29/food-delivery-platform/services/payment-service/internal/messaging"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/dyssos29/food-delivery-platform/services/payment-service/internal/messaging/consumer"
+	"github.com/dyssos29/food-delivery-platform/services/payment-service/internal/messaging/publisher"
 )
 
 const serviceName = "payment-service"
@@ -55,7 +57,7 @@ func run() error {
 	}
 	cancelStartup()
 
-	riverClient, err := messaging.NewRiverClient(dbPool, rabbitURL)
+	riverClient, err := publisher.NewRiverClient(dbPool, rabbitURL)
 	if err != nil {
 		return fmt.Errorf("initialize River: %w", err)
 	}
@@ -72,8 +74,8 @@ func run() error {
 	if consumerEnabled {
 		go func() {
 			defer close(consumerDone)
-			consumerErrors <- messaging.RunOrderPlacedConsumer(
-				consumerCtx, dbPool, rabbitURL, messaging.PaymentOrderPlacedQueue)
+			consumerErrors <- consumer.RunOrderPlacedConsumer(
+				consumerCtx, dbPool, rabbitURL, consumer.PaymentOrderPlacedQueue)
 		}()
 	}
 

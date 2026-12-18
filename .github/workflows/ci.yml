@@ -372,9 +372,11 @@ jobs:
             "$base/permissions/c302-payment-it/platform"
       - name: Run Payment Service integration tests
         working-directory: services/payment-service
+        # The split packages share disposable integration infrastructure.
+        # Serialize packages while preserving concurrency within each test.
         run: >
           go test -tags=integration
-          -v -count=1 -timeout 4m
+          -p 1 -v -count=1 -timeout 4m
           ./...
   # ==========================================================
   # Flutter workspace
