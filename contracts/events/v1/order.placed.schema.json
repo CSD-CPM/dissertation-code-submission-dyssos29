@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "order.placed / v1",
+  "description": "Order Service committed a new PLACED order with server-authoritative EUR-cent total; payment is not funded yet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "order.placed"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "const": "order-service"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orderId",
+        "customerId",
+        "restaurantId",
+        "currency",
+        "totalMinorUnits"
+      ],
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "customerId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identity Platform subject; not assumed to be a UUID."
+        },
+        "restaurantId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "currency": {
+          "const": "EUR"
+        },
+        "totalMinorUnits": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$",
+          "description": "Positive whole-number amount encoded as a base-10 string; no floating point."
+        }
+      }
+    }
+  }
+}

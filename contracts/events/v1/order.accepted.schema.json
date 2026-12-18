@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "order.accepted / v1",
+  "description": "Restaurant accepted an eligible and funded order; Order Service committed ACCEPTED.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "order.accepted"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "const": "order-service"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orderId"
+      ],
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "eventId": "508fe659-62b9-57b1-ada4-af419db836ba",
+  "eventType": "order.rejected",
+  "eventVersion": 1,
+  "occurredAt": "2026-11-16T12:00:00Z",
+  "correlationId": "11111111-1111-4111-8111-111111111111",
+  "aggregateId": "11111111-1111-4111-8111-111111111111",
+  "producer": "order-service",
+  "payload": {
+    "orderId": "11111111-1111-4111-8111-111111111111",
+    "reason": "Restaurant cannot fulfill the order"
+  }
+}

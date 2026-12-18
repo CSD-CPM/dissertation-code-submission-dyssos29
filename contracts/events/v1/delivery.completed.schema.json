@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "delivery.completed / v1",
+  "description": "Trusted delivery completion. Cycle 3 simulator only; Cycle 4 Delivery Service performs its own verification before publishing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "delivery.completed"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "type": "string",
+      "enum": [
+        "delivery-test-simulator",
+        "delivery-tracking-service"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deliveryId",
+        "orderId"
+      ],
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        }
+      }
+    }
+  }
+}

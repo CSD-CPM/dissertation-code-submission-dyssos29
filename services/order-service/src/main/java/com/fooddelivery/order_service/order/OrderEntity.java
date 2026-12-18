@@ -46,6 +46,15 @@ public class OrderEntity {
     @Column(nullable = false)
     private OrderState status;
 
+    @Column(name = "funding_eligible", nullable = false)
+    private boolean fundingEligible = false;
+
+    @Column(name = "payment_revision", nullable = false)
+    private long paymentRevision = 0;
+
+    @Column(name = "financial_hold", nullable = false)
+    private boolean financialHold = false;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -101,6 +110,58 @@ public class OrderEntity {
 
     public void setStatus(OrderState status) {
         this.status = status;
+    }
+
+    public boolean isFundingEligible() {
+        return fundingEligible;
+    }
+
+    public long getPaymentRevision() {
+        return paymentRevision;
+    }
+
+    public boolean isFinancialHold() {
+        return financialHold;
+    }
+
+    public boolean applyFundingConfirmed(long revision) {
+        requirePositiveRevision(revision);
+
+        if (revision <= paymentRevision) {
+            return false;
+        }
+
+        paymentRevision = revision;
+
+        if (status == OrderState.REJECTED) {
+            fundingEligible = false;
+            financialHold = true;
+            return true;
+        }
+
+        fundingEligible = true;
+        financialHold = false;
+        return true;
+    }
+
+    public boolean applyFundingSuspended(long revision) {
+        requirePositiveRevision(revision);
+
+        if (revision <= paymentRevision) {
+            return false;
+        }
+
+        paymentRevision = revision;
+        fundingEligible = false;
+        financialHold = true;
+        return true;
+    }
+
+    private static void requirePositiveRevision(long revision) {
+        if (revision < 1) {
+            throw new IllegalArgumentException(
+                    "Payment revision must be positive.");
+        }
     }
 
     public Instant getCreatedAt() {

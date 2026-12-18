@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.funding-suspended / v1",
+  "description": "Funding eligibility is no longer trustworthy; consumer revokes eligibility/applies financial hold if revision is current. Confirmed receipt invalidation requires complete operation, hold and block evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "payment.funding-suspended"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "const": "payment-service"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "paymentId",
+        "orderId",
+        "escrowId",
+        "paymentRevision",
+        "reasonCode"
+      ],
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "escrowId": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Frozen on-chain escrow ID, lowercase 0x-prefixed bytes32."
+        },
+        "paymentRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonically increasing Payment aggregate revision.",
+          "maximum": 9223372036854775807
+        },
+        "reasonCode": {
+          "type": "string",
+          "enum": [
+            "REORG_SUSPECTED",
+            "REORG_CONFIRMED",
+            "FUNDING_INCONSISTENT"
+          ],
+          "description": "Classification of why previously granted funding confidence is suspended."
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Stable transaction-attempt identifier."
+        },
+        "holdId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The active financial hold covering the incident."
+        },
+        "transactionHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Original Ethereum transaction hash."
+        },
+        "receiptBlockNumber": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807,
+          "description": "Invalidated inclusion block height."
+        },
+        "receiptBlockHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Invalidated inclusion block hash."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reasonCode": {
+                "const": "REORG_CONFIRMED"
+              }
+            },
+            "required": [
+              "reasonCode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "operationId": {},
+              "holdId": {},
+              "transactionHash": {},
+              "receiptBlockNumber": {},
+              "receiptBlockHash": {}
+            },
+            "required": [
+              "operationId",
+              "holdId",
+              "transactionHash",
+              "receiptBlockNumber",
+              "receiptBlockHash"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
