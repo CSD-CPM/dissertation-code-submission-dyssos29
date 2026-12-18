@@ -56,6 +56,7 @@ func PreparePaymentEvent(eventJSON []byte) (PublishDomainEventArgs, error) {
 		EventVersion int    `json:"eventVersion"`
 		Producer     string `json:"producer"`
 	}
+
 	if err := json.Unmarshal(eventJSON, &envelope); err != nil {
 		return PublishDomainEventArgs{}, fmt.Errorf("decode payment event: %w", err)
 	}
@@ -65,11 +66,14 @@ func PreparePaymentEvent(eventJSON []byte) (PublishDomainEventArgs, error) {
 	if envelope.EventVersion != 1 || envelope.Producer != "payment-service" {
 		return PublishDomainEventArgs{}, errors.New("invalid payment event version or producer")
 	}
+
 	switch envelope.EventType {
-	case "payment.escrow-funded", "payment.escrow-safe", "payment.funding-suspended", "payment.refunded", "payment.settled":
+	case "payment.escrow-funded", "payment.escrow-safe", "payment.funding-suspended",
+		"payment.refund-suspended", "payment.settlement-suspended", "payment.refunded", "payment.settled":
 	default:
 		return PublishDomainEventArgs{}, fmt.Errorf("unsupported payment event type %q", envelope.EventType)
 	}
+
 	return PublishDomainEventArgs{
 		EventID:   envelope.EventID,
 		EventType: envelope.EventType,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "payment.funding-suspended / v1",
-  "description": "Funding eligibility is no longer trustworthy; consumer revokes eligibility/applies financial hold if revision is current.",
+  "description": "Funding eligibility is no longer trustworthy; consumer revokes eligibility/applies financial hold if revision is current. Confirmed receipt invalidation requires complete operation, hold and block evidence.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -68,13 +68,14 @@
         },
         "escrowId": {
           "type": "string",
-          "minLength": 1,
-          "description": "Unique escrow identifier; concrete on-chain encoding is specified with the escrow contract."
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Frozen on-chain escrow ID, lowercase 0x-prefixed bytes32."
         },
         "paymentRevision": {
           "type": "integer",
           "minimum": 1,
-          "description": "Monotonically increasing Payment aggregate revision."
+          "description": "Monotonically increasing Payment aggregate revision.",
+          "maximum": 9223372036854775807
         },
         "reasonCode": {
           "type": "string",
@@ -84,8 +85,57 @@
             "FUNDING_INCONSISTENT"
           ],
           "description": "Classification of why previously granted funding confidence is suspended."
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Stable transaction-attempt identifier."
+        },
+        "holdId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The active financial hold covering the incident."
+        },
+        "transactionHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Original Ethereum transaction hash."
+        },
+        "receiptBlockNumber": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807,
+          "description": "Invalidated inclusion block height."
+        },
+        "receiptBlockHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Invalidated inclusion block hash."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reasonCode": {
+                "const": "REORG_CONFIRMED"
+              }
+            },
+            "required": [
+              "reasonCode"
+            ]
+          },
+          "then": {
+            "required": [
+              "operationId",
+              "holdId",
+              "transactionHash",
+              "receiptBlockNumber",
+              "receiptBlockHash"
+            ]
+          }
+        }
+      ]
     }
   }
 }

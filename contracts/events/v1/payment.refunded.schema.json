@@ -52,6 +52,7 @@
         "paymentId",
         "orderId",
         "escrowId",
+        "paymentRevision",
         "refundTxHash",
         "confirmationLevel",
         "eurcBaseUnits"
@@ -67,15 +68,21 @@
           "format": "uuid",
           "description": "UUID string."
         },
+        "paymentRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "description": "Monotonically increasing Payment aggregate revision."
+        },
         "escrowId": {
           "type": "string",
-          "minLength": 1,
-          "description": "Unique escrow identifier; concrete on-chain encoding is specified with the escrow contract."
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Frozen on-chain escrow ID, lowercase 0x-prefixed bytes32."
         },
         "refundTxHash": {
           "type": "string",
-          "pattern": "^0x[0-9a-fA-F]{64}$",
-          "description": "Ethereum transaction hash (32 bytes, hex encoded)."
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Ethereum transaction hash, lowercase 0x-prefixed bytes32."
         },
         "confirmationLevel": {
           "const": "L1_FINALIZED"

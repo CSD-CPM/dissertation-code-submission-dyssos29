@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/dyssos29/food-delivery-platform/services/payment-service/internal/domain"
 	"github.com/dyssos29/food-delivery-platform/services/payment-service/internal/messaging"
@@ -72,9 +73,9 @@ func NewFinancialWorkflow(
 // Apply commits a verified, already-persisted financial
 // confirmation and its publication intent atomically.
 //
-// The caller must supply a fully schema-validated Payment
-// event. This method checks the event's essential identity
-// and type but does not replace contract validation.
+// The supplied event identifies the requested publication. Its type and
+// aggregate identity are checked, but its payload is never published.
+// The factory constructs the complete event from persisted state.
 func (w *FinancialWorkflow) Apply(
 	ctx context.Context,
 	paymentID string,
@@ -195,7 +196,7 @@ func (w *FinancialWorkflow) ApplyTx(
 		return domain.Payment{}, err
 	}
 
-	// 6. Check the publication intent before writing.
+	// 6. Check the publication identity before writing.
 	if err := validateFinancialEvent(
 		eventJSON, eventType, payment,
 	); err != nil {
@@ -210,7 +211,19 @@ func (w *FinancialWorkflow) ApplyTx(
 		return domain.Payment{}, err
 	}
 
-	// 8. Persist publication intent in the SAME
+	// 8. Construct the actual event from the updated Payment and frozen evidence.
+	intent, err := messaging.PreparePaymentEvent(eventJSON)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	body, err := (messaging.PaymentEventFactory{}).Build(
+		eventType, intent.EventID, updated, terms, *operation, nil, time.Now(),
+	)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+
+	// 9. Persist publication intent in the SAME
 	// PostgreSQL transaction.
 	if w.enqueue == nil {
 		return domain.Payment{},
@@ -218,7 +231,7 @@ func (w *FinancialWorkflow) ApplyTx(
 	}
 
 	if err := w.enqueue(
-		ctx, w.river, tx, eventJSON,
+		ctx, w.river, tx, body,
 	); err != nil {
 		return domain.Payment{},
 			fmt.Errorf("enqueue financial event: %w", err)
@@ -331,8 +344,8 @@ func (w *FinancialWorkflow) canonicalOperationTx(
 
 // validateFinancialEvent checks essential agreement
 // between an application-supplied event and the locked
-// Payment. Full event-contract validation is additionally
-// required at the trusted caller boundary.
+// Payment. The supplied bytes are not the published event; the
+// factory builds that event using the authoritative revision.
 func validateFinancialEvent(
 	data []byte,
 	expectedType string,

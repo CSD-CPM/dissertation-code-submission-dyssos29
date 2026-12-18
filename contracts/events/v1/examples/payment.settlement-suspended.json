@@ -1,0 +1,21 @@
+{
+  "eventId": "f3a82648-bf40-5ca5-b668-304f7dc85550",
+  "eventType": "payment.settlement-suspended",
+  "eventVersion": 1,
+  "occurredAt": "2026-11-16T12:00:00Z",
+  "correlationId": "11111111-1111-4111-8111-111111111111",
+  "aggregateId": "22222222-2222-4222-8222-222222222222",
+  "producer": "payment-service",
+  "payload": {
+    "orderId": "11111111-1111-4111-8111-111111111111",
+    "paymentId": "22222222-2222-4222-8222-222222222222",
+    "escrowId": "0xabababababababababababababababababababababababababababababababab",
+    "paymentRevision": 5,
+    "reasonCode": "REORG_CONFIRMED",
+    "operationId": "807c54c5-9adb-5467-89e4-373f063246fd",
+    "holdId": "6638cf3f-882e-5ce4-a384-8636cc28bf7a",
+    "transactionHash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "receiptBlockNumber": 123,
+    "receiptBlockHash": "0x3434343434343434343434343434343434343434343434343434343434343434"
+  }
+}

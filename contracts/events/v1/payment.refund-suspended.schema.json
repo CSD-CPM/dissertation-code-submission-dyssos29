@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.refund-suspended / v1",
+  "description": "Previously observed nonfinal refund receipt has been invalidated; the refund is unresolved and a financial hold is active. This event is not a terminal business outcome.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "eventType": {
+      "const": "payment.refund-suspended"
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "UTC RFC3339 timestamp with Z suffix."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID string."
+    },
+    "producer": {
+      "const": "payment-service"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "paymentId",
+        "orderId",
+        "escrowId",
+        "paymentRevision",
+        "reasonCode",
+        "operationId",
+        "holdId",
+        "transactionHash",
+        "receiptBlockNumber",
+        "receiptBlockHash"
+      ],
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "orderId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID string."
+        },
+        "escrowId": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Frozen on-chain escrow ID, lowercase 0x-prefixed bytes32."
+        },
+        "paymentRevision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonically increasing Payment aggregate revision.",
+          "maximum": 9223372036854775807
+        },
+        "reasonCode": {
+          "type": "string",
+          "enum": [
+            "REORG_CONFIRMED"
+          ],
+          "description": "The referenced previously observed inclusion was verified noncanonical."
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Stable transaction-attempt identifier."
+        },
+        "holdId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The active financial hold covering the incident."
+        },
+        "transactionHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Original Ethereum transaction hash."
+        },
+        "receiptBlockNumber": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807,
+          "description": "Invalidated inclusion block height."
+        },
+        "receiptBlockHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$",
+          "description": "Invalidated inclusion block hash."
+        }
+      }
+    }
+  }
+}

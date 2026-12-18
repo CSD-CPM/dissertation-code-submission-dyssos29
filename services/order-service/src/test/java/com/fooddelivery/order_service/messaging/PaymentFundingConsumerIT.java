@@ -215,7 +215,7 @@ class PaymentFundingConsumerIT {
             case "payment.escrow-funded" -> """
                     "confirmationLevel":"L2_INCLUDED",
                     "fundingTxHash":"%s",
-                    "eurcBaseUnits":"1500000000"
+                    "eurcBaseUnits":"15000000"
                     """.formatted("0x" + "a".repeat(64));
             case "payment.funding-suspended" -> """
                     "reasonCode":"REORG_SUSPECTED"
@@ -236,7 +236,7 @@ class PaymentFundingConsumerIT {
                     "payload":{
                         "paymentId":"%s",
                         "orderId":"%s",
-                        "escrowId":"test-escrow",
+                        "escrowId":"%s",
                         "paymentRevision":%d,
                         %s
                     }
@@ -248,8 +248,29 @@ class PaymentFundingConsumerIT {
                 paymentId,
                 paymentId,
                 orderId,
+                "0x" + "ab".repeat(32),
                 revision,
                 specificFields);
+    }
+
+    private String confirmedSuspension(
+            String orderId,
+            UUID paymentId,
+            UUID eventId,
+            long revision) {
+        return event("payment.funding-suspended", orderId,
+                paymentId, eventId, revision).replace(
+                "\"reasonCode\":\"REORG_SUSPECTED\"",
+                """
+                "reasonCode":"REORG_CONFIRMED",
+                "operationId":"%s",
+                "holdId":"%s",
+                "transactionHash":"%s",
+                "receiptBlockNumber":122,
+                "receiptBlockHash":"%s"
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(),
+                        "0x" + "a".repeat(64),
+                        "0x" + "b".repeat(64)));
     }
 
     private void publish(String type, String payload) {
@@ -477,11 +498,8 @@ class PaymentFundingConsumerIT {
         await(() -> revision(order.getId()) == 1);
 
         publish("payment.funding-suspended",
-                event("payment.funding-suspended",
-                        order.getId(),
-                        paymentId,
-                        UUID.randomUUID(),
-                        2));
+                confirmedSuspension(order.getId(), paymentId,
+                        UUID.randomUUID(), 2));
 
         await(() -> revision(order.getId()) == 2);
 
@@ -629,6 +647,33 @@ class PaymentFundingConsumerIT {
 
         assertDeadLettered("payment.funding-suspended", invalid);
         assertEquals(0, revision(order.getId()));
+    }
+
+    @Test
+    void confirmedSuspensionRequiresReceiptEvidence() {
+        OrderEntity order = createOrder();
+        UUID eventId = UUID.randomUUID();
+
+        String invalid = event("payment.funding-suspended",
+                order.getId(), eventId, 1).replace(
+                "REORG_SUSPECTED", "REORG_CONFIRMED");
+
+        assertDeadLettered("payment.funding-suspended", invalid);
+        assertEquals(0, revision(order.getId()));
+        assertEquals(0, processed(eventId));
+    }
+
+    @Test
+    void invalidEscrowIdentifierIsRejectedBySchema() {
+        OrderEntity order = createOrder();
+        UUID eventId = UUID.randomUUID();
+        String invalid = event("payment.escrow-funded",
+                order.getId(), eventId, 1).replace(
+                "0x" + "ab".repeat(32), "test-escrow");
+
+        assertDeadLettered("payment.escrow-funded", invalid);
+        assertEquals(0, revision(order.getId()));
+        assertEquals(0, processed(eventId));
     }
 
     @Test

@@ -178,7 +178,8 @@ func syntheticRefundEvent(t *testing.T) (string, []byte) {
 		"payload": map[string]any{
 			"orderId":           orderID,
 			"paymentId":         paymentID,
-			"escrowId":          "c302-test-escrow",
+			"escrowId":          "0x" + strings.Repeat("ab", 32),
+			"paymentRevision":   1,
 			"refundTxHash":      "0x" + strings.Repeat("a", 64),
 			"confirmationLevel": "L1_FINALIZED",
 			"eurcBaseUnits":     "1500",

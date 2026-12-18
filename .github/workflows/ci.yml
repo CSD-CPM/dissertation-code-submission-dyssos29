@@ -96,6 +96,15 @@ jobs:
               schema: contracts/events/v1/payment.funding-suspended.schema.json
               files:
                 - contracts/events/v1/examples/payment.funding-suspended.json
+                - contracts/events/v1/examples/payment.funding-suspended-suspected.json
+            - type: json
+              schema: contracts/events/v1/payment.refund-suspended.schema.json
+              files:
+                - contracts/events/v1/examples/payment.refund-suspended.json
+            - type: json
+              schema: contracts/events/v1/payment.settlement-suspended.schema.json
+              files:
+                - contracts/events/v1/examples/payment.settlement-suspended.json
             - type: json
               schema: contracts/events/v1/payment.refunded.schema.json
               files:
