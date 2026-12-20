@@ -24,9 +24,8 @@ const (
 // FinancialContext is a snapshot of the trusted business
 // and blockchain evidence needed for authorization.
 //
-// OrderRejected and DeliveryCompleted must eventually
-// come from verified, persisted Saga events; never
-// directly from untrusted client-provided booleans.
+// SagaState and HasUnresolvedSagaConflict must be loaded from PostgreSQL
+// under the parent Payment lock before authorizing a new financial operation.
 type FinancialContext struct {
 	Payment Payment
 
@@ -34,9 +33,9 @@ type FinancialContext struct {
 	RefundOperation     *PaymentOperation
 	SettlementOperation *PaymentOperation
 
-	HasActiveHold     bool
-	OrderRejected     bool
-	DeliveryCompleted bool
+	HasActiveHold             bool
+	SagaState                 PaymentSagaState
+	HasUnresolvedSagaConflict bool
 }
 
 // AuthorizeFinancialAction is a pure policy evaluation.
@@ -61,6 +60,21 @@ func AuthorizeFinancialAction(
 
 	if ctx.HasActiveHold {
 		return blocked("active financial hold")
+	}
+
+	// A Saga conflict pauses new downstream actions; it does not prevent
+	// recording independently verified finality of an already-started operation.
+	switch action {
+	case ActionAcceptOrder:
+		if ctx.HasUnresolvedSagaConflict {
+			return blocked("unresolved Saga conflict")
+		}
+	case ActionDispatchCourier, ActionStartRefund, ActionStartSettlement:
+		if ctx.HasUnresolvedSagaConflict ||
+			ctx.SagaState.PaymentID != ctx.Payment.ID ||
+			ctx.SagaState.Validate() != nil {
+			return blocked("missing, invalid or conflicting Saga evidence")
+		}
 	}
 
 	// Required operations must belong to this Payment,
@@ -94,6 +108,8 @@ func AuthorizeFinancialAction(
 		OperationL1Finalized,
 	)
 
+	requiredOperation, hasRequirement := ctx.SagaState.RequiredOperation()
+
 	switch action {
 	case ActionMarkFunded:
 		if ctx.Payment.Status != PaymentFundingPending ||
@@ -107,12 +123,14 @@ func AuthorizeFinancialAction(
 		}
 	case ActionDispatchCourier:
 		if ctx.Payment.Status != PaymentFunded ||
+			ctx.SagaState.RestaurantDecision != RestaurantAccepted ||
 			!fundingSafe {
-			return blocked("L2-safe funding required")
+			return blocked("accepted order and L2-safe funding required")
 		}
 	case ActionStartRefund:
 		if ctx.Payment.Status != PaymentFunded ||
-			!ctx.OrderRejected ||
+			!hasRequirement || requiredOperation != OperationRefund ||
+			ctx.RefundOperation != nil || ctx.SettlementOperation != nil ||
 			!fundingIncluded {
 			return blocked("rejected, canonically funded order required")
 		}
@@ -123,10 +141,10 @@ func AuthorizeFinancialAction(
 		}
 	case ActionStartSettlement:
 		if ctx.Payment.Status != PaymentFunded ||
-			!ctx.DeliveryCompleted ||
-			!fundingSafe ||
-			ctx.OrderRejected {
-			return blocked("delivered order with L2-safe funding required")
+			!hasRequirement || requiredOperation != OperationSettlement ||
+			ctx.RefundOperation != nil || ctx.SettlementOperation != nil ||
+			!fundingSafe {
+			return blocked("accepted and delivered order with L2-safe funding required")
 		}
 	case ActionCompleteSettlement:
 		if ctx.Payment.Status != PaymentSettlementPending ||
