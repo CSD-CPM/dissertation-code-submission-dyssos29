@@ -35,16 +35,18 @@ func TestFinancialAuthorization(t *testing.T) {
 	finalized := fundingAt(OperationL1Finalized)
 
 	tests := []struct {
-		name    string
-		action  FinancialAction
-		status  PaymentStatus
-		funding *PaymentOperation
-		refund  *PaymentOperation
-		settle  *PaymentOperation
-		hold    bool
-		reject  bool
-		deliver bool
-		allowed bool
+		name     string
+		action   FinancialAction
+		status   PaymentStatus
+		funding  *PaymentOperation
+		refund   *PaymentOperation
+		settle   *PaymentOperation
+		hold     bool
+		reject   bool
+		accept   bool
+		deliver  bool
+		conflict bool
+		allowed  bool
 	}{
 		{
 			name:    "funding included permits mark funded",
@@ -65,6 +67,7 @@ func TestFinancialAuthorization(t *testing.T) {
 			action:  ActionDispatchCourier,
 			status:  PaymentFunded,
 			funding: &included,
+			accept:  true,
 		},
 		{
 			name:    "courier permitted at L2 safe",
@@ -72,6 +75,7 @@ func TestFinancialAuthorization(t *testing.T) {
 			status:  PaymentFunded,
 			funding: &safe,
 			allowed: true,
+			accept:  true,
 		},
 		{
 			name:    "courier permitted at finality",
@@ -79,6 +83,7 @@ func TestFinancialAuthorization(t *testing.T) {
 			status:  PaymentFunded,
 			funding: &finalized,
 			allowed: true,
+			accept:  true,
 		},
 		{
 			name:    "active hold blocks acceptance",
@@ -114,6 +119,7 @@ func TestFinancialAuthorization(t *testing.T) {
 			action:  ActionStartSettlement,
 			status:  PaymentFunded,
 			funding: &safe,
+			accept:  true,
 		},
 		{
 			name:    "settlement blocked below safe",
@@ -121,6 +127,7 @@ func TestFinancialAuthorization(t *testing.T) {
 			status:  PaymentFunded,
 			funding: &included,
 			deliver: true,
+			accept:  true,
 		},
 		{
 			name:    "delivered order permits settlement",
@@ -129,6 +136,7 @@ func TestFinancialAuthorization(t *testing.T) {
 			funding: &safe,
 			deliver: true,
 			allowed: true,
+			accept:  true,
 		},
 		{
 			name:    "rejected order cannot settle",
@@ -145,6 +153,48 @@ func TestFinancialAuthorization(t *testing.T) {
 			funding: &safe,
 			deliver: true,
 			hold:    true,
+			accept:  true,
+		},
+		{
+			name:    "delivery alone is insufficient",
+			action:  ActionStartSettlement,
+			status:  PaymentFunded,
+			funding: &safe,
+			deliver: true,
+		},
+		{
+			name:     "Saga conflict blocks refund",
+			action:   ActionStartRefund,
+			status:   PaymentFunded,
+			funding:  &included,
+			reject:   true,
+			conflict: true,
+		},
+		{
+			name:     "Saga conflict blocks settlement",
+			action:   ActionStartSettlement,
+			status:   PaymentFunded,
+			funding:  &safe,
+			accept:   true,
+			deliver:  true,
+			conflict: true,
+		},
+		{
+			name:    "existing settlement operation blocks refund",
+			action:  ActionStartRefund,
+			status:  PaymentFunded,
+			funding: &included,
+			settle:  &included,
+			reject:  true,
+		},
+		{
+			name:    "existing refund operation blocks settlement",
+			action:  ActionStartSettlement,
+			status:  PaymentFunded,
+			funding: &safe,
+			refund:  &included,
+			accept:  true,
+			deliver: true,
 		},
 		{
 			name:   "refund cannot complete at L2 safe",
@@ -157,9 +207,10 @@ func TestFinancialAuthorization(t *testing.T) {
 			}(),
 		},
 		{
-			name:   "finalized refund completes",
-			action: ActionCompleteRefund,
-			status: PaymentRefundPending,
+			name:     "finalized refund completes despite Saga conflict",
+			conflict: true,
+			action:   ActionCompleteRefund,
+			status:   PaymentRefundPending,
 			refund: func() *PaymentOperation {
 				o := fundingAt(OperationL1Finalized)
 				o.Type = OperationRefund
@@ -195,18 +246,29 @@ func TestFinancialAuthorization(t *testing.T) {
 			payment := validPayment()
 			payment.Status = tt.status
 
+			state := testSagaState()
+			if tt.accept {
+				state = applySagaObservationForTest(t, state, sagaDecisionObservation(SagaOrderAccepted))
+			}
+			if tt.reject {
+				state = applySagaObservationForTest(t, state, sagaDecisionObservation(SagaOrderRejected))
+			}
+			if tt.deliver {
+				state = applySagaObservationForTest(t, state, sagaDeliveryObservation())
+			}
+
 			// Test operations are associated with
 			// the same Payment as the context.
 			err := AuthorizeFinancialAction(
 				tt.action,
 				FinancialContext{
-					Payment:             payment,
-					FundingOperation:    tt.funding,
-					RefundOperation:     tt.refund,
-					SettlementOperation: tt.settle,
-					HasActiveHold:       tt.hold,
-					OrderRejected:       tt.reject,
-					DeliveryCompleted:   tt.deliver,
+					Payment:                   payment,
+					FundingOperation:          tt.funding,
+					RefundOperation:           tt.refund,
+					SettlementOperation:       tt.settle,
+					HasActiveHold:             tt.hold,
+					SagaState:                 state,
+					HasUnresolvedSagaConflict: tt.conflict,
 				},
 			)
 
@@ -224,6 +286,7 @@ func TestFinancialAuthorization(t *testing.T) {
 func TestFinancialAuthorizationRejectsWrongOperation(t *testing.T) {
 	payment := validPayment()
 	payment.Status = PaymentFunded
+	saga := applySagaObservationForTest(t, testSagaState(), sagaDecisionObservation(SagaOrderAccepted))
 
 	t.Run("different Payment", func(t *testing.T) {
 		op := fundingAt(OperationL2Safe)
@@ -234,6 +297,7 @@ func TestFinancialAuthorizationRejectsWrongOperation(t *testing.T) {
 			FinancialContext{
 				Payment:          payment,
 				FundingOperation: &op,
+				SagaState:        saga,
 			},
 		)
 		if !errors.Is(err, ErrFinancialActionBlocked) {
@@ -250,6 +314,7 @@ func TestFinancialAuthorizationRejectsWrongOperation(t *testing.T) {
 			FinancialContext{
 				Payment:          payment,
 				FundingOperation: &op,
+				SagaState:        saga,
 			},
 		)
 		if !errors.Is(err, ErrFinancialActionBlocked) {
@@ -269,6 +334,7 @@ func TestFinancialAuthorizationRejectsWrongOperation(t *testing.T) {
 			FinancialContext{
 				Payment:          payment,
 				FundingOperation: &op,
+				SagaState:        saga,
 			},
 		)
 		if !errors.Is(err, ErrFinancialActionBlocked) {
@@ -279,7 +345,7 @@ func TestFinancialAuthorizationRejectsWrongOperation(t *testing.T) {
 	t.Run("missing operation", func(t *testing.T) {
 		err := AuthorizeFinancialAction(
 			ActionDispatchCourier,
-			FinancialContext{Payment: payment},
+			FinancialContext{Payment: payment, SagaState: saga},
 		)
 		if !errors.Is(err, ErrFinancialActionBlocked) {
 			t.Fatalf("expected rejection, got %v", err)
